@@ -20,7 +20,7 @@ export const GAME_CONFIG = {
   spawnIntervalEnd: 0.5,
   maxHazardsStart: 4,
   maxHazardsEnd: 9,
-  crystalInterval: 11,
+  frozenNoteInterval: 11,
   itemInterval: 6.5,
   firstItemDelay: 3,
   itemSpawnZ: -120,
@@ -64,7 +64,12 @@ export const ITEM_PRESENTATION: Record<ItemKind, ItemPresentation> = {
   overdrive: { label: 'OVERDRIVE', symbol: 'O', color: 0xffc24a },
 };
 
-export type HazardKind = 'asteroidSmall' | 'asteroidMedium' | 'asteroidLarge' | 'crystal' | 'debris';
+/**
+ * 耳を失った空から、片耳だけの自機へ寄ってくるもの。
+ * otolithは「下」を失った耳石（粒 < 石 < 塊）、instrumentは蝋で塞がれた楽器、
+ * frozenNoteは誰にも聴かれないまま凍った一音。
+ */
+export type HazardKind = 'otolithGrain' | 'otolithStone' | 'otolithCluster' | 'frozenNote' | 'instrument';
 
 export interface HazardStats {
   hp: number;
@@ -73,9 +78,9 @@ export interface HazardStats {
 }
 
 export const HAZARD_STATS: Record<HazardKind, HazardStats> = {
-  asteroidSmall: { hp: 2, radius: 1.05, points: 100 },
-  asteroidMedium: { hp: 4, radius: 1.65, points: 200 },
-  asteroidLarge: { hp: 9, radius: 2.6, points: 400 },
-  crystal: { hp: 6, radius: 1.6, points: 500 },
-  debris: { hp: 5, radius: 1.7, points: 300 },
+  otolithGrain: { hp: 2, radius: 1.05, points: 100 },
+  otolithStone: { hp: 4, radius: 1.65, points: 200 },
+  otolithCluster: { hp: 9, radius: 2.6, points: 400 },
+  frozenNote: { hp: 6, radius: 1.6, points: 500 },
+  instrument: { hp: 5, radius: 1.7, points: 300 },
 };

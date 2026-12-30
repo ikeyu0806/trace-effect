@@ -1,9 +1,9 @@
 /**
- * 90秒の飛行を、プラネタリウムの太陽系ショーやEverspace / Elite Dangerousのように
- * 色と光源と遠景の配置が変わる区間へ分ける。 Cassiniの環上飛行、氷衛星、小惑星帯、
- * 散光星雲、そして目的星への接近。
+ * 90秒の飛行を、色と光源と遠景の配置が変わる区間へ分ける。
+ * 音の絶えた環から、凍った合唱、耳石の吹きだまり、温かい雑音を抜け、
+ * ただ一つ歌い続けている星へ近づく。
  */
-export type JourneyId = 'rings' | 'ice' | 'belt' | 'nebula' | 'approach';
+export type JourneyId = 'rings' | 'chorus' | 'drift' | 'noise' | 'star';
 
 export interface Vec3Key {
   x: number;
@@ -49,7 +49,7 @@ const STOPS: readonly JourneyStop[] = [
   {
     at: 0,
     id: 'rings',
-    destination: 'RINGS / 01',
+    destination: 'SILENT RINGS / 01',
     look: {
       fogColor: 0x1a140c,
       fogDensity: 0.0044,
@@ -77,8 +77,8 @@ const STOPS: readonly JourneyStop[] = [
   },
   {
     at: 0.22,
-    id: 'ice',
-    destination: 'ICE WAKE / 02',
+    id: 'chorus',
+    destination: 'FROZEN CHORUS / 02',
     look: {
       fogColor: 0x07141f,
       fogDensity: 0.005,
@@ -106,8 +106,8 @@ const STOPS: readonly JourneyStop[] = [
   },
   {
     at: 0.44,
-    id: 'belt',
-    destination: 'ASTEROID BELT / 03',
+    id: 'drift',
+    destination: 'OTOLITH DRIFT / 03',
     look: {
       fogColor: 0x120e0a,
       fogDensity: 0.0062,
@@ -135,8 +135,8 @@ const STOPS: readonly JourneyStop[] = [
   },
   {
     at: 0.68,
-    id: 'nebula',
-    destination: 'EMISSION NEBULA / 04',
+    id: 'noise',
+    destination: 'WARM NOISE / 04',
     look: {
       fogColor: 0x14061a,
       fogDensity: 0.0056,
@@ -164,8 +164,8 @@ const STOPS: readonly JourneyStop[] = [
   },
   {
     at: 1,
-    id: 'approach',
-    destination: 'STELLAR APPROACH / 05',
+    id: 'star',
+    destination: 'THE SINGING STAR / 05',
     look: {
       fogColor: 0x050814,
       fogDensity: 0.0038,

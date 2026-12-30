@@ -30,7 +30,8 @@ void main() {
   float flicker = fbm(vec3(vUv.x * 6.0, vUv.y * 5.0 - time * 14.0, time * 2.0), 3);
   float facing = abs(dot(normalize(vNormalView), normalize(vViewPosition)));
   float body = pow(along, 1.6) * (0.55 + flicker * 0.9);
-  float diamonds = 0.75 + 0.25 * sin(vUv.y * 40.0 - time * 30.0);
+  // 漏れた音の疎密。炎ではなく、後ろへ流れる縞として見せる。
+  float diamonds = 0.45 + 0.55 * pow(0.5 + 0.5 * sin(vUv.y * 34.0 - time * 30.0), 2.0);
   vec3 color = mix(edgeColor, coreColor, pow(facing, 2.0) * along);
   gl_FragColor = vec4(color * body * diamonds * throttle * 1.5 * facing, 1.0);
 }
@@ -45,11 +46,10 @@ varying vec3 vNormalView;
 varying vec3 vViewPosition;
 void main() {
   float fresnel = pow(1.0 - abs(dot(normalize(vNormalView), normalize(vViewPosition))), 2.4);
-  vec2 grid = vUv * vec2(48.0, 24.0);
-  vec2 cell = abs(fract(grid + vec2(floor(grid.y) * 0.5, 0.0)) - 0.5);
-  float hex = smoothstep(0.42, 0.5, max(cell.x * 1.15, cell.y));
+  // 張った鼓膜の同心円の震え。
+  float ripple = pow(0.5 + 0.5 * sin(vUv.y * 90.0 + sin(vUv.x * 18.85) * 1.6 - time * 9.0), 6.0);
   float sweep = smoothstep(0.08, 0.0, abs(fract(vUv.y * 2.0 - time * 0.6) - 0.5));
-  vec3 color = vec3(0.25, 0.6, 1.0) * (fresnel * 1.4 + hex * 0.22 + sweep * 0.25) + vec3(0.7, 0.9, 1.0) * hit * (0.4 + fresnel);
+  vec3 color = vec3(0.25, 0.6, 1.0) * (fresnel * 1.4 + ripple * 0.2 + sweep * 0.25) + vec3(0.7, 0.9, 1.0) * hit * (0.4 + fresnel);
   gl_FragColor = vec4(color * strength, 1.0);
 }
 `;
@@ -85,8 +85,8 @@ export const GLOW_TEXTURE = (() => {
 })();
 
 /**
- * プレイヤー機の見た目。Blenderのsocketへ噴射炎、翼端trail、glowを付け、
- * シールド球と被弾後の点滅、strobeの明滅を扱う。gameplayの位置はrootを外から動かす。
+ * 自機カタミミ（片耳だけの内耳）の見た目。切れた神経の断面から漏れる光、輪の先のtrail、
+ * 鼓膜のシールド、被弾後の点滅を扱い、渦の背の光る線を拍で明滅させる。gameplayの位置はrootを外から動かす。
  */
 export class PlayerShip {
   readonly root = new THREE.Group();
@@ -95,25 +95,27 @@ export class PlayerShip {
   private readonly flameUniforms = {
     time: { value: 0 },
     throttle: { value: 1 },
-    coreColor: { value: new THREE.Color(0.85, 0.97, 1.0) },
-    edgeColor: { value: new THREE.Color(0.15, 0.45, 1.0) },
+    coreColor: { value: new THREE.Color(0.95, 0.9, 1.0) },
+    edgeColor: { value: new THREE.Color(0.42, 0.26, 1.0) },
   };
   private readonly engineSockets: THREE.Object3D[] = [];
   private readonly engineGlows: THREE.Sprite[] = [];
   private readonly trails: Trail[] = [];
   private readonly shield: THREE.Mesh;
   private readonly shieldUniforms = { time: { value: 0 }, strength: { value: 0 }, hit: { value: 0 } };
-  private readonly strobeMaterials: THREE.MeshStandardMaterial[] = [];
+  private readonly basilarMaterials: THREE.MeshStandardMaterial[] = [];
   private readonly engineMaterials: THREE.MeshStandardMaterial[] = [];
-  private readonly engineLight = new THREE.PointLight(0x66ccff, 0, 12, 2);
+  private readonly engineLight = new THREE.PointLight(0x8a7bff, 0, 12, 2);
   readonly muzzles: THREE.Object3D[] = [];
   readonly missilePods: THREE.Object3D[] = [];
   private shieldTarget = 0;
+  /** 残機を使い切った後は、点滅の更新で機体を再表示しない。 */
+  private present = true;
   private readonly scratch = new THREE.Vector3();
   private readonly overdriveCore = new THREE.Color(1.0, 0.95, 0.7);
   private readonly overdriveEdge = new THREE.Color(1.0, 0.45, 0.08);
-  private readonly normalCore = new THREE.Color(0.85, 0.97, 1.0);
-  private readonly normalEdge = new THREE.Color(0.15, 0.45, 1.0);
+  private readonly normalCore = new THREE.Color(0.95, 0.9, 1.0);
+  private readonly normalEdge = new THREE.Color(0.42, 0.26, 1.0);
 
   constructor(model: THREE.Object3D, private readonly scene: THREE.Scene) {
     this.model = model;
@@ -124,8 +126,8 @@ export class PlayerShip {
     model.traverse((child) => {
       if (!(child instanceof THREE.Mesh)) return;
       const material = child.material as THREE.MeshStandardMaterial;
-      if (/strobe/i.test(material.name)) this.strobeMaterials.push(material);
-      if (/engineglow/i.test(material.name)) this.engineMaterials.push(material);
+      if (/basilar/i.test(material.name)) this.basilarMaterials.push(material);
+      if (/signal/i.test(material.name)) this.engineMaterials.push(material);
     });
 
     const flameGeometry = new THREE.ConeGeometry(0.24, 1, 24, 6, true);
@@ -143,12 +145,12 @@ export class PlayerShip {
       depthWrite: false,
       side: THREE.DoubleSide,
     });
+    // 太い神経と細い神経。大きさも高さも揃わない2本から漏れる。
     for (const [socketName, scale] of [
-      ['TraceFighterMk2.Socket.EngineL', 1],
-      ['TraceFighterMk2.Socket.EngineR', 1],
-      ['TraceFighterMk2.Socket.EngineC', 0.6],
+      ['EngineMain', 1.25],
+      ['EngineSub', 0.6],
     ] as const) {
-      const socket = findNode(model, socketName);
+      const socket = findNode(model, `ListeningEar.Socket.${socketName}`);
       if (!socket) continue;
       this.engineSockets.push(socket);
       const flame = new THREE.Mesh(flameGeometry, flameMaterial);
@@ -160,22 +162,22 @@ export class PlayerShip {
       socket.add(flame, inner);
       this.flames.push(flame, inner);
       const glow = new THREE.Sprite(
-        new THREE.SpriteMaterial({ map: GLOW_TEXTURE(), color: 0x7fd8ff, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true }),
+        new THREE.SpriteMaterial({ map: GLOW_TEXTURE(), color: 0xb0a4ff, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true }),
       );
       glow.scale.setScalar(1.15 * scale);
       socket.add(glow);
       this.engineGlows.push(glow);
     }
-    for (const name of ['MuzzleL', 'MuzzleR', 'Nose']) {
-      const socket = findNode(model, `TraceFighterMk2.Socket.${name}`);
+    for (const name of ['HornRimLow', 'HornRimHigh', 'HornMouth']) {
+      const socket = findNode(model, `ListeningEar.Socket.${name}`);
       if (socket) this.muzzles.push(socket);
     }
-    for (const name of ['MissileL', 'MissileR']) {
-      const socket = findNode(model, `TraceFighterMk2.Socket.${name}`);
+    for (const name of ['PodApex', 'PodStapes']) {
+      const socket = findNode(model, `ListeningEar.Socket.${name}`);
       if (socket) this.missilePods.push(socket);
     }
-    for (const name of ['WingtipL', 'WingtipR']) {
-      const socket = findNode(model, `TraceFighterMk2.Socket.${name}`);
+    for (const name of ['TrailCrown', 'TrailLateral']) {
+      const socket = findNode(model, `ListeningEar.Socket.${name}`);
       if (socket) this.trails.push(this.createTrail(socket));
     }
 
@@ -190,7 +192,9 @@ export class PlayerShip {
         depthWrite: false,
       }),
     );
-    this.shield.scale.set(2.3, 1.1, 2.6);
+    // 上へ伸びた輪まで包むため、中心を持ち上げる。
+    this.shield.scale.set(1.95, 1.6, 2.35);
+    this.shield.position.set(0, 0.38, 0.2);
     this.shield.visible = false;
     this.root.add(this.shield);
   }
@@ -224,7 +228,7 @@ export class PlayerShip {
         `,
         fragmentShader: /* glsl */ `
           varying float vAlpha;
-          void main() { gl_FragColor = vec4(vec3(0.55, 0.8, 1.0) * vAlpha * 0.9, 1.0); }
+          void main() { gl_FragColor = vec4(vec3(1.0, 0.62, 0.45) * vAlpha * 0.3, 1.0); }
         `,
         transparent: true,
         blending: THREE.AdditiveBlending,
@@ -256,14 +260,16 @@ export class PlayerShip {
   }
 
   setVisible(visible: boolean): void {
+    this.present = visible;
     this.model.visible = visible;
+    for (const socket of this.engineSockets) socket.visible = visible;
     for (const trail of this.trails) trail.mesh.visible = visible;
   }
 
   update(
     delta: number,
     elapsed: number,
-    options: { throttle: number; overdrive: boolean; invulnerable: boolean; worldSpeed: number; camera: THREE.Camera; exhaust: ParticleSystem | null },
+    options: { throttle: number; overdrive: boolean; invulnerable: boolean; pulse: number; worldSpeed: number; camera: THREE.Camera; exhaust: ParticleSystem | null },
   ): void {
     this.flameUniforms.time.value = elapsed;
     const throttle = options.throttle * (options.overdrive ? 1.35 : 1);
@@ -276,16 +282,15 @@ export class PlayerShip {
     }
     for (const glow of this.engineGlows) {
       glow.material.color.copy(this.flameUniforms.edgeColor.value).lerp(this.flameUniforms.coreColor.value, 0.5);
-      glow.material.opacity = 0.42 * this.flameUniforms.throttle.value;
+      glow.material.opacity = 0.2 * this.flameUniforms.throttle.value;
     }
-    for (const material of this.engineMaterials) material.emissiveIntensity = 3 + Math.sin(elapsed * 30) * 0.4;
-    const strobe = (elapsed % 1.1) < 0.07 || ((elapsed + 0.18) % 1.1) < 0.05 ? 9 : 0.2;
-    for (const material of this.strobeMaterials) material.emissiveIntensity = strobe;
-    this.engineLight.position.set(0, 0.2, 2.2);
+    for (const material of this.engineMaterials) material.emissiveIntensity = 1.3 + Math.sin(elapsed * 30) * 0.2;
+    for (const material of this.basilarMaterials) material.emissiveIntensity = 0.35 + options.pulse * 1.1;
+    this.engineLight.position.set(0.26, 0.1, -1.9);
     this.engineLight.color.copy(this.flameUniforms.edgeColor.value);
-    this.engineLight.intensity = 6 * this.flameUniforms.throttle.value;
+    this.engineLight.intensity = (this.present ? 1.6 : 0) * this.flameUniforms.throttle.value;
 
-    this.model.visible = !options.invulnerable || Math.floor(elapsed * 16) % 2 === 0;
+    this.model.visible = this.present && (!options.invulnerable || Math.floor(elapsed * 16) % 2 === 0);
 
     this.shieldUniforms.time.value = elapsed;
     this.shieldUniforms.hit.value = Math.max(0, this.shieldUniforms.hit.value - delta * 2.5);
@@ -294,7 +299,7 @@ export class PlayerShip {
     if (this.shield.visible && this.shieldTarget === 0) this.shieldUniforms.strength.value = Math.max(this.shieldUniforms.strength.value, this.shieldUniforms.hit.value);
 
     this.root.updateMatrixWorld(true);
-    if (options.exhaust) {
+    if (options.exhaust && this.present) {
       for (const socket of this.engineSockets) {
         socket.getWorldPosition(this.scratch);
         options.exhaust.spawn({
@@ -329,7 +334,7 @@ export class PlayerShip {
         tangent.subVectors(next, point);
         if (tangent.lengthSq() < 1e-6) tangent.set(0, 0, 1);
         toCamera.subVectors(camera.position, point);
-        side.crossVectors(tangent, toCamera).normalize().multiplyScalar(0.05 * (1 - index / trail.points.length) + 0.01);
+        side.crossVectors(tangent, toCamera).normalize().multiplyScalar(0.03 * (1 - index / trail.points.length) + 0.01);
         positions.setXYZ(index * 2, point.x + side.x, point.y + side.y, point.z + side.z);
         positions.setXYZ(index * 2 + 1, point.x - side.x, point.y - side.y, point.z - side.z);
       }

@@ -79,6 +79,8 @@
     box-shadow: 0 0 .8rem color-mix(in srgb, var(--item-color) 55%, transparent);
   }
   .legend svg { inline-size: 1.1rem; block-size: 1.1rem; fill: currentColor; filter: drop-shadow(0 0 .25rem var(--item-color)); }
+  .intro-premise { color: #ffe3d0; font-size: clamp(.86rem, .8rem + .3vi, 1.05rem); line-height: 1.9; letter-spacing: .12em; }
+  .end-note { color: #ffe3d0; font-size: .9rem; letter-spacing: .1em; }
   .intro-note { color: var(--muted); font-size: .66rem; letter-spacing: .1em; }
   .threat-markers { position: fixed; inset: 0; z-index: 1; pointer-events: none; overflow: hidden; }
   .threat-marker {
@@ -124,11 +126,12 @@
   .hud-row { display: flex; align-items: center; gap: .5rem; color: var(--muted); font-size: .6rem; letter-spacing: .2em; }
   .lives { display: flex; gap: .5rem; }
   .life {
-    inline-size: 1.1rem;
-    block-size: 1.2rem;
-    background: linear-gradient(to bottom, #f4fbff, #8fd8ff);
-    clip-path: polygon(50% 0, 62% 38%, 100% 74%, 100% 86%, 60% 78%, 56% 100%, 44% 100%, 40% 78%, 0 86%, 0 74%, 38% 38%);
-    filter: drop-shadow(0 0 .35rem rgb(88 224 255 / 90%));
+    inline-size: 1.5rem;
+    block-size: 1.5rem;
+    background: linear-gradient(to bottom, #ffd9b8, #ff7a5c);
+    /* 渦（蝸牛）と右上の輪（半規管）だけにした自機の略図。 */
+    mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2.6' stroke-linecap='round'%3E%3Cpath d='M9 15.5a1.6 1.6 0 1 1 1.7-1.7a4 4 0 1 1-4-3.9a6.5 6.5 0 1 1-4.6 2.4'/%3E%3Ccircle cx='17' cy='7' r='5.2' stroke-width='2.2'/%3E%3C/svg%3E") center / contain no-repeat;
+    filter: drop-shadow(0 0 .35rem rgb(255 122 92 / 80%));
     transition: opacity 220ms ease, transform 220ms ease;
   }
   .life.is-lost { opacity: .14; transform: scale(.7); filter: none; }
@@ -266,6 +269,8 @@
 }
 
 @media (pointer: coarse) { button:not(.sound-button) { min-block-size: 3.5rem; min-inline-size: 11rem; } }
+/* 横長の画面では説明を左へ寄せ、右に自機の形を見せる。 */
+@media (min-aspect-ratio: 27/20) { .intro { place-content: center start; padding-inline-start: clamp(2rem, 7vi, 8rem); padding-block-end: 2rem; background: linear-gradient(to right, rgb(2 5 13 / 84%) 20%, transparent 68%); } .intro-copy { max-inline-size: 34rem; } }
 @media (max-height: 600px) { .intro { padding-block-end: 1.5rem; } .intro-copy { gap: .7rem; } .controls { gap: .25rem; padding-block: .5rem; } .mouse-control { display: none !important; } }
 @media (max-width: 720px) { .controls { display: none; } .legend { font-size: .56rem; } }
 @media (prefers-reduced-motion: reduce) { button, .life, .progress i { transition: none; } body.is-hit .impact { animation: none; } }

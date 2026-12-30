@@ -30,6 +30,7 @@ const ui: UiElements = {
   pause: required('#pause'),
   end: required('#end'),
   endTitle: required('#end-title'),
+  endNote: required('#end-note'),
   endScore: required('#end-score'),
   endKills: required('#end-kills'),
   restartButton: required('#restart-button'),

@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import type { GrooveFrame } from '../audio/beat';
 import { BEAMS_PER_RIG, beamPose, LASER_RIGS } from '../clubLights';
 
-/** 飛来物の出現位置（z=-150）より奥に置き、隕石やアイテムの手前へは光を重ねない。 */
+/** 飛来物の出現位置（z=-150）より奥に置き、飛来物やアイテムの手前へは光を重ねない。 */
 const RIG_DEPTH = -185;
 const BEAM_LENGTH = 260;
 const BEAM_WIDTH = 5;

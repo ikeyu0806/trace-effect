@@ -17,7 +17,7 @@ const EMBLEM_SCALE = 1.7;
 
 /**
  * 単体で流れてくる取得アイテム。効果を記号の形で示すemblemを正面に向け、
- * 回る光のringと名前タグで、灰色の隕石やデブリと一目で区別できるようにする。
+ * 回る光のringと名前タグで、白い耳石や塞がれた楽器と一目で区別できるようにする。
  */
 export class ItemField {
   readonly items: ItemPickup[] = [];

@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { NOISE_GLSL } from '../render/glsl';
 import { ParticleSystem, SparkSystem } from './Particles';
 
-export type ExplosionStyle = 'rock' | 'metal' | 'crystal' | 'ship';
+export type ExplosionStyle = 'otolith' | 'instrument' | 'note' | 'ship';
 
 const BILLBOARD_VERTEX = /* glsl */ `
 varying vec2 vUv;
@@ -71,16 +71,21 @@ interface FlashLight {
 }
 
 const STYLE_COLORS: Record<ExplosionStyle, { hot: THREE.Color; cool: THREE.Color; spark: THREE.Color; ring: THREE.Color }> = {
-  rock: { hot: new THREE.Color(1.0, 0.82, 0.5), cool: new THREE.Color(0.55, 0.12, 0.03), spark: new THREE.Color(1.0, 0.6, 0.25), ring: new THREE.Color(1.0, 0.6, 0.3) },
-  metal: { hot: new THREE.Color(1.0, 0.9, 0.7), cool: new THREE.Color(0.5, 0.15, 0.05), spark: new THREE.Color(1.0, 0.85, 0.5), ring: new THREE.Color(0.6, 0.8, 1.0) },
-  crystal: { hot: new THREE.Color(0.75, 1.0, 1.0), cool: new THREE.Color(0.05, 0.3, 0.7), spark: new THREE.Color(0.4, 0.9, 1.0), ring: new THREE.Color(0.3, 0.85, 1.0) },
-  ship: { hot: new THREE.Color(1.0, 0.95, 0.85), cool: new THREE.Color(0.6, 0.15, 0.08), spark: new THREE.Color(1.0, 0.7, 0.35), ring: new THREE.Color(1.0, 0.4, 0.35) },
+  // 爆発は燃焼ではなく、閉じ込められていた音が戻る瞬間。岩の橙ではなく音の色を持たせる。
+  otolith: { hot: new THREE.Color(0.95, 0.93, 1.0), cool: new THREE.Color(0.2, 0.12, 0.6), spark: new THREE.Color(0.75, 0.7, 1.0), ring: new THREE.Color(0.62, 0.55, 1.0) },
+  instrument: { hot: new THREE.Color(1.0, 0.82, 0.45), cool: new THREE.Color(0.42, 0.1, 0.28), spark: new THREE.Color(1.0, 0.72, 0.3), ring: new THREE.Color(1.0, 0.66, 0.25) },
+  note: { hot: new THREE.Color(0.75, 1.0, 1.0), cool: new THREE.Color(0.05, 0.3, 0.7), spark: new THREE.Color(0.4, 0.9, 1.0), ring: new THREE.Color(0.3, 0.85, 1.0) },
+  ship: { hot: new THREE.Color(1.0, 0.9, 0.8), cool: new THREE.Color(0.65, 0.05, 0.12), spark: new THREE.Color(1.0, 0.5, 0.35), ring: new THREE.Color(1.0, 0.3, 0.3) },
 };
 
-const CHUNK_TRAIL = new THREE.Color(1.0, 0.5, 0.15);
-const CHUNK_TRAIL_END = new THREE.Color(0.3, 0.05, 0.0);
+const CHUNK_TRAIL = new THREE.Color(0.6, 0.5, 1.0);
+const CHUNK_TRAIL_END = new THREE.Color(0.1, 0.02, 0.3);
 
-/** 火球、衝撃波、火花、残り火、煙、破片、閃光をまとめて管理する。 */
+/** 撃破1回で広がる音の輪の数と、輪どうしの間隔（秒）。 */
+const ECHO_RINGS = 3;
+const ECHO_GAP = 0.09;
+
+/** 火球、音の輪、火花、残り火、煙、破片、閃光をまとめて管理する。 */
 export class Explosions {
   readonly group = new THREE.Group();
   readonly glow = new ParticleSystem(5000, 'glow');
@@ -117,7 +122,7 @@ export class Explosions {
       this.group.add(fireball);
       this.fireballs.push({ mesh: fireball, age: 1, life: 1, startScale: 1, endScale: 1, velocity: new THREE.Vector3() });
     }
-    for (let index = 0; index < 12; index += 1) {
+    for (let index = 0; index < 32; index += 1) {
       const ring = new THREE.Mesh(
         plane,
         new THREE.ShaderMaterial({
@@ -134,16 +139,25 @@ export class Explosions {
       this.group.add(ring);
       this.shockwaves.push({ mesh: ring, age: 1, life: 1, startScale: 1, endScale: 1, velocity: new THREE.Vector3() });
     }
-    const rockGeometry = new THREE.IcosahedronGeometry(0.5, 0);
+    const grainGeometry = new THREE.CylinderGeometry(0.34, 0.34, 0.9, 6);
     const shardGeometry = new THREE.BoxGeometry(0.9, 0.08, 0.5);
-    const rockMaterial = new THREE.MeshStandardMaterial({ color: 0x6f6158, roughness: 0.9, flatShading: true, emissive: 0x3a1204 });
-    const metalMaterial = new THREE.MeshStandardMaterial({ color: 0xc4c8cc, roughness: 0.3, metalness: 0.85 });
-    const crystalMaterial = new THREE.MeshStandardMaterial({ color: 0x40c8ff, emissive: 0x2aa8ff, emissiveIntensity: 2, roughness: 0.2 });
-    for (let index = 0; index < 90; index += 1) {
-      const style = index % 3;
-      const mesh = new THREE.Mesh(style === 0 ? rockGeometry : shardGeometry, style === 0 ? rockMaterial : style === 1 ? metalMaterial : crystalMaterial);
+    const waxGeometry = new THREE.IcosahedronGeometry(0.4, 1);
+    const calciteMaterial = new THREE.MeshStandardMaterial({ color: 0xb4c0c0, roughness: 0.7, flatShading: true, emissive: 0x1a1440 });
+    const bronzeMaterial = new THREE.MeshStandardMaterial({ color: 0x8c8a62, roughness: 0.35, metalness: 0.85 });
+    const waxMaterial = new THREE.MeshStandardMaterial({ color: 0xd07a1c, roughness: 0.35, emissive: 0x5a2202 });
+    const frostMaterial = new THREE.MeshStandardMaterial({ color: 0x40c8ff, emissive: 0x2aa8ff, emissiveIntensity: 2, roughness: 0.2 });
+    const chunkLooks = [
+      { style: 'otolith', geometry: grainGeometry, material: calciteMaterial },
+      { style: 'instrument', geometry: shardGeometry, material: bronzeMaterial },
+      { style: 'note', geometry: shardGeometry, material: frostMaterial },
+      { style: 'otolith', geometry: grainGeometry, material: calciteMaterial },
+      { style: 'instrument', geometry: waxGeometry, material: waxMaterial },
+    ] as const;
+    for (let index = 0; index < 110; index += 1) {
+      const look = chunkLooks[index % chunkLooks.length];
+      const mesh = new THREE.Mesh<THREE.BufferGeometry, THREE.Material>(look.geometry, look.material);
       mesh.visible = false;
-      mesh.userData.style = style === 0 ? 'rock' : style === 1 ? 'metal' : 'crystal';
+      mesh.userData.style = look.style;
       this.group.add(mesh);
       this.chunks.push({ mesh, velocity: new THREE.Vector3(), spin: new THREE.Vector3(), age: 1, life: 1, scale: 1 });
     }
@@ -167,7 +181,10 @@ export class Explosions {
       const offset = this.scratch.randomDirection().multiplyScalar(size * 0.45 * Math.random());
       this.spawnFireball(position.clone().add(offset), size * (2.4 + Math.random() * 1.6), 0.55 + Math.random() * 0.35, colors, drift, index * 0.05);
     }
-    this.spawnShockwave(position, size * 1.2, size * 7, 0.55, colors.ring, drift);
+    for (let index = 0; index < ECHO_RINGS; index += 1) {
+      const fade = 1 - index * 0.28;
+      this.spawnShockwave(position, size * 0.8, size * (7 - index * 1.4), 0.6, colors.ring.clone().multiplyScalar(fade), drift, index * ECHO_GAP);
+    }
     if (size > 1.6 || style === 'ship') this.spawnShockwave(position, size, size * 12, 0.9, colors.ring.clone().multiplyScalar(0.5), drift);
     const sparkCount = Math.round(40 + size * 26);
     for (let index = 0; index < sparkCount; index += 1) {
@@ -189,7 +206,7 @@ export class Explosions {
         drag: 1.6,
       });
     }
-    const smokeColor = style === 'crystal' ? this.scratchColor.setRGB(0.05, 0.12, 0.2) : this.scratchColor.setRGB(0.08, 0.07, 0.07);
+    const smokeColor = style === 'note' ? this.scratchColor.setRGB(0.05, 0.12, 0.2) : style === 'otolith' ? this.scratchColor.setRGB(0.13, 0.14, 0.17) : this.scratchColor.setRGB(0.08, 0.07, 0.07);
     for (let index = 0; index < 10 + size * 6; index += 1) {
       const direction = this.scratch.randomDirection();
       this.smoke.spawn({
@@ -254,12 +271,13 @@ export class Explosions {
     effect.mesh.scale.setScalar(0.001);
   }
 
-  private spawnShockwave(position: THREE.Vector3, startScale: number, endScale: number, life: number, color: THREE.Color, drift: THREE.Vector3): void {
+  private spawnShockwave(position: THREE.Vector3, startScale: number, endScale: number, life: number, color: THREE.Color, drift: THREE.Vector3, delay = 0): void {
     const effect = this.shockwaves[this.shockwaveCursor];
     this.shockwaveCursor = (this.shockwaveCursor + 1) % this.shockwaves.length;
     effect.mesh.position.copy(position);
     effect.mesh.visible = true;
-    effect.age = 0;
+    effect.age = -delay;
+    effect.mesh.scale.setScalar(0.001);
     effect.life = life;
     effect.startScale = startScale;
     effect.endScale = endScale;
@@ -268,7 +286,7 @@ export class Explosions {
   }
 
   private spawnChunk(position: THREE.Vector3, size: number, style: ExplosionStyle, drift: THREE.Vector3): void {
-    const wanted = style === 'ship' ? 'metal' : style;
+    const wanted = style === 'ship' ? 'otolith' : style;
     let chunk = this.chunks[this.chunkCursor];
     for (let attempt = 0; attempt < this.chunks.length; attempt += 1) {
       const candidate = this.chunks[(this.chunkCursor + attempt) % this.chunks.length];
@@ -319,6 +337,10 @@ export class Explosions {
     for (const effect of this.shockwaves) {
       if (!effect.mesh.visible) continue;
       effect.age += delta;
+      if (effect.age < 0) {
+        effect.mesh.position.addScaledVector(effect.velocity, delta);
+        continue;
+      }
       const t = effect.age / effect.life;
       if (t >= 1) {
         effect.mesh.visible = false;

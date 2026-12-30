@@ -34,19 +34,24 @@ void main() {
   float ring = fract(radial * 0.012 - time * 0.03);
   float gaps = smoothstep(0.08, 0.0, abs(ring - 0.5) - 0.16);
   float ice = pow(fbm(vec3(vWorld.xz * 0.05, time * 0.06), 3), 1.6);
-  float lanes = smoothstep(0.06, 0.0, abs(fract(vWorld.z * 0.022 + time * 0.4) - 0.5) - 0.08);
+  // 振動する板の上で砂が節へ集まる模様（クラドニ図形）。砂は後ろへ流れ、形は拍より遅く移る。
+  vec2 plate = vec2(vWorld.x, vWorld.z - time * 14.0) * 0.105;
+  // 二つの振動の混ざり方。0へ近づけると節がただの格子になるので、下限を残す。
+  float mode = 0.86 + 0.3 * sin(time * 0.3);
+  float standing = cos(plate.x * 2.0) * cos(plate.y * 3.0) - mode * cos(plate.x * 3.0) * cos(plate.y * 2.0);
+  float sand = smoothstep(0.16, 0.0, abs(standing));
   float fadeZ = smoothstep(6.0, -40.0, vWorld.z) * smoothstep(-200.0, -80.0, vWorld.z);
   float fadeX = smoothstep(52.0, 14.0, abs(vWorld.x));
-  float dust = ice * 0.85 + gaps * 0.7 + lanes * 0.25;
+  float dust = ice * 0.85 + gaps * 0.7 + sand * 0.95;
   float alpha = opacity * dust * fadeZ * fadeX * smoothstep(95.0, 28.0, radial);
-  vec3 color = tint * (0.25 + ice * 1.1 + gaps * 0.65);
+  vec3 color = tint * (0.25 + ice * 1.1 + gaps * 0.65 + sand * 0.55);
   gl_FragColor = vec4(color, alpha);
 }
 `;
 
 /**
  * プレイ空間の「床」。Cassiniが環の上を飛ぶ映像やプラネタリウムの黄道面のように、
- * 薄い塵の平面と接触影で高さ（Y）を読ませる。隕石の複製を平面上に流して、
+ * 音で震える砂の平面と接触影で高さ（Y）を読ませる。耳石と楽器の複製を平面上に流して、
  * 避け対象より下を通過する景色にする。
  */
 export class AltitudeCues {
@@ -97,7 +102,7 @@ export class AltitudeCues {
     scene.add(this.group);
   }
 
-  /** 既存の隕石・デブリを、衝突判定のない環上の景色として流す。 */
+  /** 耳石と楽器を、衝突判定のない環上の景色として流す。 */
   fillScenery(templates: THREE.Object3D[]): void {
     for (const object of this.scenery) object.removeFromParent();
     this.scenery.length = 0;

@@ -10,17 +10,17 @@ describe('sampleJourney', () => {
     expect(look.planeOpacity).toBeGreaterThan(0.25);
   });
 
-  it('passes the ice moon, then a denser asteroid belt', () => {
-    expect(sampleJourney(0.28).id).toBe('ice');
-    expect(sampleJourney(0.5).id).toBe('belt');
+  it('passes the frozen chorus, then a denser otolith drift', () => {
+    expect(sampleJourney(0.28).id).toBe('chorus');
+    expect(sampleJourney(0.5).id).toBe('drift');
     expect(sampleJourney(0.5).sceneryDensity).toBeGreaterThan(sampleJourney(0.28).sceneryDensity);
   });
 
-  it('fills the sky with nebula before the destination star', () => {
-    expect(sampleJourney(0.72).id).toBe('nebula');
+  it('fills the sky with warm noise before the singing star', () => {
+    expect(sampleJourney(0.72).id).toBe('noise');
     expect(sampleJourney(0.72).nebula).toBeGreaterThan(0.7);
-    expect(sampleJourney(0.96).id).toBe('approach');
-    expect(sampleJourney(0.96).destination).toContain('STELLAR');
+    expect(sampleJourney(0.96).id).toBe('star');
+    expect(sampleJourney(0.96).destination).toContain('STAR');
   });
 
   it('sends both planets far behind by the final approach', () => {

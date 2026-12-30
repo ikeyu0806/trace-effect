@@ -12,6 +12,8 @@ interface FlashMaterial {
   baseIntensity: number;
 }
 
+const FROZEN_NOTE_GLOW = 0.28;
+
 export interface Hazard {
   id: number;
   kind: HazardKind;
@@ -36,31 +38,26 @@ const PIP_CRITICAL = new THREE.Color(1.0, 0.32, 0.22);
 const PIP_GONE = new THREE.Color(0.18, 0.16, 0.14);
 const DAMAGE_COLOR = new THREE.Color(0.28, 0.16, 0.1);
 
-/** 隕石、結晶隕石、デブリの生成・移動・被弾発光・破棄を扱う。 */
+/** 耳石、蝋で塞がれた楽器、凍った一音の生成・移動・被弾発光・破棄を扱う。 */
 export class HazardField {
   readonly hazards: Hazard[] = [];
   private nextId = 1;
   private readonly templateRadius = new Map<THREE.Object3D, number>();
 
   constructor(private readonly assets: GameAssets, private readonly scene: THREE.Scene) {
-    for (const template of [...assets.asteroids, assets.crystalAsteroid, ...assets.debris]) {
+    for (const template of Object.values(assets.hazards).flat()) {
       this.templateRadius.set(template, boundingRadius(template));
     }
   }
 
   spawn(kind: HazardKind, position: THREE.Vector3, velocity: THREE.Vector3): Hazard {
     const stats = HAZARD_STATS[kind];
-    const template =
-      kind === 'crystal'
-        ? this.assets.crystalAsteroid
-        : kind === 'debris'
-          ? this.assets.debris[Math.floor(Math.random() * this.assets.debris.length)]
-          : this.assets.asteroids[Math.floor(Math.random() * this.assets.asteroids.length)];
+    const templates = this.assets.hazards[kind];
+    const template = templates[Math.floor(Math.random() * templates.length)];
     const body = cloneWithMaterials(template);
-    const scale = (stats.radius / (this.templateRadius.get(template) ?? 1)) * (kind === 'debris' ? 1.25 : 1.08);
-    body.scale.setScalar(scale);
+    // 見た目の最も外側を当たり半径に合わせ、触れて見えたら当たるようにする。
+    body.scale.setScalar(stats.radius / (this.templateRadius.get(template) ?? 1));
     body.rotation.set(Math.random() * Math.PI * 2, Math.random() * Math.PI * 2, Math.random() * Math.PI * 2);
-    if (kind.startsWith('asteroid')) body.scale.multiply(new THREE.Vector3(1, 0.82 + Math.random() * 0.3, 0.9 + Math.random() * 0.25));
     const object = new THREE.Group();
     object.add(body);
     object.position.copy(position);
@@ -69,6 +66,8 @@ export class HazardField {
     body.traverse((child) => {
       if (!(child instanceof THREE.Mesh)) return;
       const material = child.material as THREE.MeshStandardMaterial;
+      // 凍った一音は波形の輪が見えるところまで光を落とす。強いままだと白い球に潰れる。
+      if (kind === 'frozenNote') material.emissiveIntensity *= FROZEN_NOTE_GLOW;
       materials.push({
         material,
         baseColor: material.color.clone(),
@@ -80,7 +79,7 @@ export class HazardField {
     for (const pip of pips) object.add(pip);
 
     let marker: THREE.Sprite | null = null;
-    if (kind === 'crystal') {
+    if (kind === 'frozenNote') {
       marker = new THREE.Sprite(
         new THREE.SpriteMaterial({
           map: GLOW_TEXTURE(),
@@ -88,14 +87,14 @@ export class HazardField {
           blending: THREE.AdditiveBlending,
           depthWrite: false,
           transparent: true,
-          opacity: 0.5,
+          opacity: 0.25,
         }),
       );
       marker.scale.setScalar(stats.radius * 3.4);
       object.add(marker);
     }
 
-    const spinScale = kind === 'debris' ? 0.9 : kind === 'asteroidSmall' ? 1.6 : 0.7;
+    const spinScale = kind === 'instrument' ? 0.9 : kind === 'otolithGrain' ? 1.6 : 0.7;
     const hazard: Hazard = {
       id: this.nextId++,
       kind,
@@ -108,7 +107,7 @@ export class HazardField {
       radius: stats.radius,
       flash: 0,
       age: 0,
-      style: kind === 'crystal' ? 'crystal' : kind === 'debris' ? 'metal' : 'rock',
+      style: kind === 'frozenNote' ? 'note' : kind === 'instrument' ? 'instrument' : 'otolith',
       materials,
       marker,
       pips,
@@ -187,7 +186,7 @@ export class HazardField {
       }
       const near = THREE.MathUtils.clamp((hazard.position.z + 110) / 90, 0.15, 1);
       for (const pip of hazard.pips) pip.scale.setScalar(0.34 + near * 0.12);
-      if (hazard.marker) hazard.marker.material.opacity = 0.35 + Math.sin(elapsed * 6 + hazard.id) * 0.15;
+      if (hazard.marker) hazard.marker.material.opacity = 0.2 + Math.sin(elapsed * 6 + hazard.id) * 0.08;
     }
   }
 

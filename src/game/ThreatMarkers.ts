@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import type { Hazard } from './Hazards';
 import { isThreat } from './threat';
 
-/** 自機へ向かってくる隕石・デブリを赤い警告枠で囲み、取得アイテムと見分けやすくする。 */
+/** 自機へ向かってくる耳石・楽器を赤い警告枠で囲み、取得アイテムと見分けやすくする。 */
 export class ThreatMarkers {
   private readonly pool: HTMLElement[] = [];
   private readonly center = new THREE.Vector3();
