@@ -4,7 +4,7 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="theme-color" content="#030711" />
-    <meta name="description" content="土星とオーロラの宙域を抜け、隕石とデブリを撃ち抜く90秒のフライトシューター。" />
+    <meta name="description" content="土星とオーロラの宙域を抜け、クラブビートに乗って隕石とデブリを撃ち抜く90秒のフライトシューター。" />
     <title>TraceEffect</title>
   </head>
   <body>
@@ -33,6 +33,7 @@
             <li style="--item-color: #ffc24a"><b><svg viewBox="-.55 -.55 1.1 1.1" aria-hidden="true"><path d="M.000,-.360L.420,-.120L.420,.010L.000,-.197L-.420,.010L-.420,-.120ZM.000,-.040L.420,.200L.420,.330L.000,.123L-.420,.330L-.420,.200Z"/></svg></b>OVERDRIVE</li>
           </ul>
           <p class="intro-note">同じ武器を重ねるとLV3まで強化。被弾でLVが1つ下がる。飛来物の上の点が、あと何発で壊れるか。</p>
+          <p class="intro-note">開始すると音が鳴ります。右上のボタンかMキーで消せます。</p>
           <button id="start-button" type="button">GAME START</button>
         </div>
       </section>
@@ -64,6 +65,7 @@
           <p><kbd>SPACE</kbd><span>射撃</span></p>
           <p><kbd>B</kbd><kbd>SHIFT</kbd><span>NOVA</span></p>
           <p><kbd>ESC</kbd><span>停止</span></p>
+          <p><kbd>M</kbd><span>音</span></p>
           <p class="mouse-control"><span>マウス移動 ＋ 左長押しで射撃 / 右クリックでNOVA</span></p>
         </aside>
       </section>
@@ -86,6 +88,13 @@
           </div>
         </div>
       </section>
+      <button id="sound-button" class="sound-button" type="button" aria-label="音" aria-pressed="true" title="音の入切（M）">
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <path class="sound-body" d="M4 9v6h4l5 4V5L8 9z" />
+          <path class="sound-on" d="M16 8.5a5 5 0 0 1 0 7M18.5 6a8.5 8.5 0 0 1 0 12" />
+          <path class="sound-off" d="M16.5 9.5l5 5M21.5 9.5l-5 5" />
+        </svg>
+      </button>
       <p id="status" class="sr-only" aria-live="polite"></p>
       <div class="impact" aria-hidden="true"></div>
     </main>

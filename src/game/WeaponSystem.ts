@@ -121,6 +121,7 @@ export class WeaponSystem {
     private readonly explosions: Explosions,
     private readonly missileTemplate: THREE.Object3D,
     private readonly ship: PlayerShip,
+    private readonly onFire: (weapon: WeaponId) => void = () => undefined,
   ) {
     this.boltGeometry = new THREE.CapsuleGeometry(0.07, 1.25, 4, 8).rotateX(Math.PI / 2);
     this.boltCoreMaterial = new THREE.MeshBasicMaterial({ color: hdr(0xe8fdff, 3), toneMapped: true });
@@ -159,6 +160,7 @@ export class WeaponSystem {
     if (frame.firing && frame.weapon !== 'laser' && this.cooldown <= 0) {
       this.cooldown = interval;
       this.fire(frame, camera, onHit);
+      this.onFire(frame.weapon);
     }
     this.updateLaser(delta, elapsed, frame, onHit);
     this.updateBolts(delta, frame.hazards, onHit);

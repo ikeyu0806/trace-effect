@@ -1,7 +1,10 @@
 import * as THREE from 'three';
 import { loadGameAssets } from './assets';
 import { GAME_CONFIG, HAZARD_STATS, ITEM_PRESENTATION, type HazardKind, type ItemKind, WEAPON_IDS, type WeaponId } from './config';
+import { SILENT_GROOVE, type GrooveFrame } from './audio/beat';
+import { GameAudio } from './audio/GameAudio';
 import { AltitudeCues, type AltitudeBody } from './fx/AltitudeCues';
+import { ClubLasers } from './fx/ClubLasers';
 import { Explosions } from './fx/Explosions';
 import { HazardField, type Hazard } from './Hazards';
 import { ItemField } from './ItemField';
@@ -42,6 +45,7 @@ export interface UiElements {
   endKills: HTMLElement;
   restartButton: HTMLButtonElement;
   shareButton: HTMLAnchorElement;
+  soundButton: HTMLButtonElement;
   status: HTMLElement;
 }
 
@@ -60,15 +64,22 @@ const DUST_COUNT = 900;
 const FLASH_HIT = new THREE.Color(1.0, 0.72, 0.42);
 const MAX_PIXEL_RATIO = 1.5;
 const MIN_RENDER_SCALE = 0.55;
+const CAMERA_FOV = 54;
+/** 視差軽減の設定で、揺れと拍の明滅に掛ける係数。 */
+const REDUCED_MOTION_SCALE = 0.2;
 
 export class TraceGame {
   private readonly renderer: THREE.WebGLRenderer;
   private readonly post: PostProcessing;
   private readonly scene = new THREE.Scene();
-  private readonly camera = new THREE.PerspectiveCamera(54, 1, 0.1, 2600);
+  private readonly camera = new THREE.PerspectiveCamera(CAMERA_FOV, 1, 0.1, 2600);
   private readonly clock = new THREE.Clock();
   private readonly backdrop = new SpaceBackdrop();
   private readonly explosions = new Explosions();
+  private readonly lasers = new ClubLasers();
+  private readonly audio = new GameAudio();
+  private readonly reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
+  private groove: GrooveFrame = SILENT_GROOVE;
   private readonly altitude = new AltitudeCues(this.scene);
   private readonly threats: ThreatMarkers;
   private readonly hemiLight = new THREE.HemisphereLight(0x8fb4ff, 0x120a14, 0.55);
@@ -129,7 +140,7 @@ export class TraceGame {
     this.camera.position.copy(CAMERA_HOME);
     this.camera.lookAt(CAMERA_TARGET);
 
-    this.scene.add(this.backdrop.group, this.explosions.group);
+    this.scene.add(this.backdrop.group, this.lasers.mesh, this.explosions.group);
     this.backdrop.bake(this.renderer);
     const pmrem = new THREE.PMREMGenerator(this.renderer);
     this.scene.environment = pmrem.fromScene(this.backdrop.createEnvironmentScene(), 0.04, 1, 4000).texture;
@@ -223,7 +234,7 @@ export class TraceGame {
         ship,
         hazards: new HazardField(assets, this.scene),
         items: new ItemField(assets.itemEmblems, this.scene, this.ui.itemTags),
-        weapons: new WeaponSystem(this.scene, this.explosions, assets.missile, ship),
+        weapons: new WeaponSystem(this.scene, this.explosions, assets.missile, ship, (weapon) => this.audio.shot(weapon)),
       };
       this.altitude.fillScenery([...assets.asteroids, ...assets.debris]);
       await this.prewarm(assets);
@@ -267,6 +278,11 @@ export class TraceGame {
       this.reset();
       this.start();
     });
+    this.ui.soundButton.addEventListener('click', () => {
+      this.toggleSound();
+      // 射撃のSpaceでbuttonが反応しないよう、focusを残さない。
+      if (this.state.phase === 'playing') this.ui.soundButton.blur();
+    });
     window.addEventListener('resize', this.resize);
     window.addEventListener('pointermove', this.onPointerMove);
     window.addEventListener('pointerdown', this.onPointerDown, { capture: true });
@@ -288,6 +304,7 @@ export class TraceGame {
   };
 
   private readonly onPointerDown = (event: PointerEvent): void => {
+    if (event.target instanceof Node && this.ui.soundButton.contains(event.target)) return;
     if (event.button === 2) {
       if (this.state.phase === 'playing') this.triggerNova();
       return;
@@ -299,9 +316,11 @@ export class TraceGame {
 
   private readonly onPointerUp = (event: PointerEvent): void => {
     if (event.button === 0) this.pointerFiring = false;
+    this.audio.unlock();
   };
 
   private readonly onKeyDown = (event: KeyboardEvent): void => {
+    if (event.code === 'KeyM' && !event.repeat && !event.metaKey && !event.ctrlKey && !event.altKey) this.toggleSound();
     if (event.code === 'Escape' && (this.state.phase === 'playing' || this.state.phase === 'paused')) this.togglePause();
     if (this.state.phase !== 'playing') return;
     if (['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Space'].includes(event.code)) event.preventDefault();
@@ -316,10 +335,18 @@ export class TraceGame {
   };
 
   private readonly onVisibilityChange = (): void => {
+    this.audio.setHidden(document.hidden);
     if (!document.hidden || this.state.phase !== 'playing') return;
     this.releaseInput();
     this.togglePause();
   };
+
+  private toggleSound(): void {
+    const muted = !this.audio.muted;
+    this.audio.setMuted(muted);
+    this.ui.soundButton.setAttribute('aria-pressed', `${!muted}`);
+    this.ui.status.textContent = muted ? '音を消した' : '音を出した';
+  }
 
   private releaseInput(): void {
     this.keys.clear();
@@ -368,6 +395,8 @@ export class TraceGame {
     this.ui.intro.hidden = true;
     this.ui.hud.hidden = false;
     this.reticle.visible = true;
+    this.audio.setDepth(0);
+    this.audio.start();
     this.ui.status.textContent = '飛行開始';
     this.toast('LAUNCH', 0x7ee8ff);
     this.clock.getDelta();
@@ -415,6 +444,7 @@ export class TraceGame {
     const paused = this.state.phase === 'playing';
     this.state = { ...this.state, phase: paused ? 'paused' : 'playing' };
     if (paused) this.releaseInput();
+    this.audio.setPaused(paused);
     this.ui.pause.hidden = !paused;
     this.ui.status.textContent = paused ? '一時停止' : '飛行再開';
     this.clock.getDelta();
@@ -467,6 +497,8 @@ export class TraceGame {
     this.threats.update(world.hazards.hazards, world.ship.root.position, GAME_CONFIG.shipHitRadius, this.camera, size.x, size.y);
     for (const kind of world.items.update(delta, world.ship.root.position, this.camera, size.x, size.y)) this.pickUp(kind, world);
     if (this.state.lives > previousLives && this.state.phase === 'playing') this.announceExtend(previousLives);
+    this.audio.setLaser(this.state.phase === 'playing' && this.state.weapon === 'laser' && (this.pointerFiring || this.spacePressed));
+    this.audio.setDepth(this.state.depth / GAME_CONFIG.maxDepth);
     this.updateHud(false);
   }
 
@@ -561,7 +593,10 @@ export class TraceGame {
   private readonly onHazardHit = (hazard: Hazard, damage: number, point: THREE.Vector3): void => {
     if (!this.world || hazard.hp <= 0) return;
     if (this.world.hazards.damage(hazard, damage)) this.destroyHazard(hazard, this.world, true);
-    else this.explosions.impact(point, FLASH_HIT, hazard.velocity, 0.55);
+    else {
+      this.explosions.impact(point, FLASH_HIT, hazard.velocity, 0.55);
+      this.audio.effect('hit');
+    }
   };
 
   private destroyHazard(hazard: Hazard, world: World, scored: boolean): void {
@@ -569,6 +604,7 @@ export class TraceGame {
     const drift = hazard.velocity.clone().multiplyScalar(0.55);
     this.explosions.explode(hazard.position, hazard.radius, hazard.style, drift);
     this.shake = Math.min(1.4, this.shake + hazard.radius * 0.14);
+    this.audio.effect(hazard.kind === 'asteroidLarge' || hazard.kind === 'crystal' ? 'explodeBig' : 'explode');
     if (hazard.kind === 'asteroidLarge' || hazard.kind === 'crystal') this.hitStop = Math.max(this.hitStop, GAME_CONFIG.hitStopDuration);
     if (scored) {
       this.state = registerCut(this.state, HAZARD_STATS[hazard.kind].points);
@@ -603,11 +639,13 @@ export class TraceGame {
       this.destroyHazard(hazard, world, false);
       if (outcome === 'shieldBroken') {
         world.ship.flashShield();
+        this.audio.effect('shieldBreak');
         this.shake = Math.min(1.6, this.shake + 0.6);
         this.impact = Math.max(this.impact, 0.35);
         this.toast('SHIELD BREAK', ITEM_PRESENTATION.shield.color);
         this.ui.status.textContent = 'シールドが被弾を防いだ';
       } else {
+        this.audio.effect(outcome === 'gameover' ? 'gameover' : 'damage');
         this.shake = 1.6;
         this.impact = 1;
         this.flashImpact();
@@ -616,6 +654,7 @@ export class TraceGame {
           world.ship.setVisible(false);
           this.explosions.explode(ship, 2.2, 'ship', new THREE.Vector3(0, 0, 4));
           this.endDelay = 2.2;
+          this.audio.stop(1.6);
           this.reticle.visible = false;
           this.releaseInput();
           this.ui.status.textContent = '機体を失った';
@@ -643,6 +682,7 @@ export class TraceGame {
     } else if (this.state.score > before.score && this.state.lives === before.lives) {
       text = `${presentation.label} +${this.state.score - before.score}`;
     }
+    this.audio.effect((WEAPON_IDS as readonly string[]).includes(kind) ? 'weapon' : 'item');
     this.toast(text, presentation.color);
     this.ui.status.textContent = `${presentation.label}を取得`;
     if (this.state.lives > before.lives && kind !== 'life') this.announceExtend(before.lives);
@@ -651,6 +691,7 @@ export class TraceGame {
 
   private announceExtend(previousLives: number): void {
     if (this.state.lives <= previousLives) return;
+    this.audio.effect('extend');
     this.toast('EXTEND', ITEM_PRESENTATION.life.color);
     this.ui.status.textContent = `残機が増えた。残機${this.state.lives}`;
   }
@@ -663,6 +704,7 @@ export class TraceGame {
     this.novaOrigin.copy(this.world.ship.root.position);
     this.novaRadius = 0;
     this.novaFlash = 1;
+    this.audio.effect('nova');
     this.shake = 1.4;
     const red = new THREE.Color(ITEM_PRESENTATION.nova.color).multiplyScalar(2);
     this.explosions.ring(this.novaOrigin, 2, 70, 0.9, red);
@@ -684,6 +726,7 @@ export class TraceGame {
   }
 
   private beginApproach(world: World): void {
+    this.audio.setLaser(false);
     for (const hazard of [...world.hazards.hazards]) this.destroyHazard(hazard, world, false);
     world.items.clear();
     this.releaseInput();
@@ -711,6 +754,8 @@ export class TraceGame {
     if (completed) {
       const bonus = this.state.lives * 3000;
       this.state = { ...this.state, phase: 'complete', score: this.state.score + bonus };
+      this.audio.effect('clear');
+      this.audio.stop(1.6);
     }
     this.releaseInput();
     this.renderer.toneMappingExposure = 1;
@@ -816,12 +861,15 @@ export class TraceGame {
     this.cameraFollowX = THREE.MathUtils.damp(this.cameraFollowX, ship.x, 5, delta);
     this.cameraFollowY = THREE.MathUtils.damp(this.cameraFollowY, ship.y, 5, delta);
     this.shake = Math.max(0, this.shake - delta * 2.2);
-    const amount = this.shake * this.shake * 0.35;
+    const motion = this.motionScale();
+    const amount = this.shake * this.shake * 0.35 * motion;
+    // 被弾の揺れは不規則な横揺れ、拍の揺れは前へ踏み込む規則的な沈みにして区別する。
+    const beat = this.groove.pulse * motion;
     const lift = this.cameraFollowY - SHIP_HOME.y;
     this.camera.position.set(
       CAMERA_HOME.x + this.cameraFollowX * 0.26 + (Math.random() - 0.5) * amount,
-      CAMERA_HOME.y + lift * 0.62 + (Math.random() - 0.5) * amount,
-      CAMERA_HOME.z,
+      CAMERA_HOME.y + lift * 0.62 + (Math.random() - 0.5) * amount - beat * 0.16,
+      CAMERA_HOME.z - beat * 0.5,
     );
     this.scratch.set(
       CAMERA_TARGET.x + this.cameraFollowX * 0.34,
@@ -829,7 +877,13 @@ export class TraceGame {
       CAMERA_TARGET.z,
     );
     this.camera.lookAt(this.scratch);
-    this.camera.rotateZ(-(this.world?.ship.root.rotation.z ?? 0) * 0.06 + Math.sin(elapsed * 0.4) * 0.004);
+    this.camera.rotateZ(-(this.world?.ship.root.rotation.z ?? 0) * 0.06 + Math.sin(elapsed * 0.4) * 0.004 + (this.groove.index % 2 === 0 ? 1 : -1) * beat * 0.007);
+    this.camera.fov = CAMERA_FOV - beat * 0.9;
+    this.camera.updateProjectionMatrix();
+  }
+
+  private motionScale(): number {
+    return this.reducedMotion.matches ? REDUCED_MOTION_SCALE : 1;
   }
 
   private updatePost(elapsed: number, delta: number): void {
@@ -839,7 +893,7 @@ export class TraceGame {
     const visibility = inFront ? this.backdrop.sunVisibility(this.camera) : 0;
     this.impact = Math.max(0, this.impact - delta * 2.4);
     this.novaFlash = Math.max(0, this.novaFlash - delta * 2.8);
-    const bloomBoost = this.state.depth * 0.04 + (this.state.overdrive > 0 ? 0.12 : 0) + this.novaFlash * 0.3;
+    const bloomBoost = this.state.depth * 0.04 + (this.state.overdrive > 0 ? 0.12 : 0) + this.novaFlash * 0.3 + this.groove.pulse * this.motionScale() * 0.22;
     this.post.update(elapsed, this.sunScreen, visibility, this.impact, Math.pow(this.novaFlash, 3) * 0.45, bloomBoost);
   }
 
@@ -851,6 +905,7 @@ export class TraceGame {
       this.hitStop -= rawDelta;
       delta = rawDelta * 0.08;
     }
+    this.groove = this.audio.groove();
     const world = this.world;
     const phase = this.state.phase;
     const paused = phase === 'paused';
@@ -896,7 +951,8 @@ export class TraceGame {
         this.altitude.update(delta, elapsed, this.worldSpeed, look, bodies);
       }
     }
-    this.backdrop.update(elapsed, look, this.camera);
+    this.lasers.update(rawDelta, this.groove, this.state.depth / GAME_CONFIG.maxDepth, this.motionScale());
+    this.backdrop.update(elapsed, look, this.camera, this.groove.pulse * this.motionScale());
     this.updatePost(elapsed, rawDelta);
     this.post.render();
     this.adaptResolution();

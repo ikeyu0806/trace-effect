@@ -164,6 +164,23 @@
   .toast { position: absolute; inset-block-start: 30%; inset-inline: 0; color: #fff; font-size: clamp(1.1rem, .9rem + 1vi, 1.9rem); font-weight: 650; letter-spacing: .3em; text-align: center; opacity: 0; text-shadow: 0 0 1.2rem var(--toast-color, var(--cyan)); }
   .toast.is-shown { animation: toast-pop 1.4s ease-out forwards; }
   .destination { position: absolute; inset-block-start: clamp(1.3rem, 3dvb, 2.2rem); inset-inline-end: clamp(1.3rem, 3vi, 2.8rem); color: var(--muted); font-size: .68rem; letter-spacing: .22em; }
+  .sound-button {
+    position: fixed;
+    inset-block-start: clamp(2.8rem, 6.4dvb, 4rem);
+    inset-inline-end: clamp(1.3rem, 3vi, 2.8rem);
+    z-index: 5;
+    display: grid;
+    place-items: center;
+    min-block-size: 0;
+    min-inline-size: 0;
+    inline-size: 2.75rem;
+    block-size: 2.75rem;
+    padding: 0;
+  }
+  .sound-button svg { inline-size: 1.25rem; block-size: 1.25rem; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; }
+  .sound-button .sound-body { fill: currentColor; stroke-linejoin: round; }
+  .sound-button[aria-pressed='true'] .sound-off, .sound-button[aria-pressed='false'] .sound-on { display: none; }
+  .sound-button[aria-pressed='false'] { color: var(--muted); }
   .progress { --flight-progress: 0; position: absolute; inset-inline: clamp(1.3rem, 3vi, 2.8rem); inset-block-end: clamp(1.2rem, 3dvb, 2rem); block-size: 1px; background: rgb(126 232 255 / 16%); overflow: hidden; }
   .progress i { display: block; inline-size: calc(var(--flight-progress) * 100%); block-size: 100%; background: var(--cyan); box-shadow: 0 0 1rem var(--cyan); transition: inline-size 100ms linear; }
   .hud.is-approaching .destination { color: #eaffff; text-shadow: 0 0 1rem var(--cyan); }
@@ -248,7 +265,7 @@
   }
 }
 
-@media (pointer: coarse) { button { min-block-size: 3.5rem; min-inline-size: 11rem; } }
+@media (pointer: coarse) { button:not(.sound-button) { min-block-size: 3.5rem; min-inline-size: 11rem; } }
 @media (max-height: 600px) { .intro { padding-block-end: 1.5rem; } .intro-copy { gap: .7rem; } .controls { gap: .25rem; padding-block: .5rem; } .mouse-control { display: none !important; } }
 @media (max-width: 720px) { .controls { display: none; } .legend { font-size: .56rem; } }
 @media (prefers-reduced-motion: reduce) { button, .life, .progress i { transition: none; } body.is-hit .impact { animation: none; } }

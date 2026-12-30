@@ -34,6 +34,7 @@ const ui: UiElements = {
   endKills: required('#end-kills'),
   restartButton: required('#restart-button'),
   shareButton: required('#share-button'),
+  soundButton: required('#sound-button'),
   status: required('#status'),
 };
 

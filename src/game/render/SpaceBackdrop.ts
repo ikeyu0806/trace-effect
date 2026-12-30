@@ -669,14 +669,15 @@ export class SpaceBackdrop {
     return this.sun.getWorldPosition(target);
   }
 
-  update(elapsed: number, look: JourneyLook, camera: THREE.Camera): void {
+  /** pulseは拍の山（0〜1）。空のオーロラを低音に合わせて脈打たせる。 */
+  update(elapsed: number, look: JourneyLook, camera: THREE.Camera, pulse: number): void {
     for (const uniform of this.timeUniforms) uniform.value = elapsed;
     this.sky.position.copy(camera.position);
     this.sun.lookAt(camera.position);
     const skyMaterial = this.sky.material as THREE.ShaderMaterial;
     (skyMaterial.uniforms.skyTint.value as THREE.Color).setHex(look.skyTint);
     skyMaterial.uniforms.nebulaLift.value = look.nebula;
-    (this.skyAurora.material as THREE.ShaderMaterial).uniforms.intensity.value = look.skyAurora;
+    (this.skyAurora.material as THREE.ShaderMaterial).uniforms.intensity.value = look.skyAurora * (1 + pulse * 0.45);
     this.skyAurora.visible = look.skyAurora > 0.04;
     this.gasGiant.position.set(look.gasGiant.x, look.gasGiant.y, look.gasGiant.z);
     this.gasGiant.scale.setScalar(look.gasGiant.scale);

@@ -85,6 +85,7 @@ export class AltitudeCues {
           opacity: 0,
           depthWrite: false,
           blending: THREE.MultiplyBlending,
+          premultipliedAlpha: true,
           fog: true,
         }),
       );
