@@ -1,9 +1,9 @@
 /**
  * 90秒の飛行を、色と光源と遠景の配置が変わる区間へ分ける。
- * 音の絶えた環から、凍った合唱、耳石の吹きだまり、温かい雑音を抜け、
- * ただ一つ歌い続けている星へ近づく。
+ * 冷えた環から、焼き入れの氷、割れた鋳型の吹きだまり、温かい灰を抜け、
+ * ただ一つ燃え続けている炉の星へ近づく。
  */
-export type JourneyId = 'rings' | 'chorus' | 'drift' | 'noise' | 'star';
+export type JourneyId = 'rings' | 'quench' | 'moulds' | 'ash' | 'furnace';
 
 export interface Vec3Key {
   x: number;
@@ -49,7 +49,7 @@ const STOPS: readonly JourneyStop[] = [
   {
     at: 0,
     id: 'rings',
-    destination: 'SILENT RINGS / 01',
+    destination: 'COLD RINGS / 01',
     look: {
       fogColor: 0x1a140c,
       fogDensity: 0.0044,
@@ -77,8 +77,8 @@ const STOPS: readonly JourneyStop[] = [
   },
   {
     at: 0.22,
-    id: 'chorus',
-    destination: 'FROZEN CHORUS / 02',
+    id: 'quench',
+    destination: 'ICE QUENCH / 02',
     look: {
       fogColor: 0x07141f,
       fogDensity: 0.005,
@@ -106,8 +106,8 @@ const STOPS: readonly JourneyStop[] = [
   },
   {
     at: 0.44,
-    id: 'drift',
-    destination: 'OTOLITH DRIFT / 03',
+    id: 'moulds',
+    destination: 'BROKEN MOULDS / 03',
     look: {
       fogColor: 0x120e0a,
       fogDensity: 0.0062,
@@ -135,8 +135,8 @@ const STOPS: readonly JourneyStop[] = [
   },
   {
     at: 0.68,
-    id: 'noise',
-    destination: 'WARM NOISE / 04',
+    id: 'ash',
+    destination: 'WARM ASH / 04',
     look: {
       fogColor: 0x14061a,
       fogDensity: 0.0056,
@@ -164,26 +164,26 @@ const STOPS: readonly JourneyStop[] = [
   },
   {
     at: 1,
-    id: 'star',
-    destination: 'THE SINGING STAR / 05',
+    id: 'furnace',
+    destination: 'THE FURNACE STAR / 05',
     look: {
-      fogColor: 0x050814,
+      fogColor: 0x140804,
       fogDensity: 0.0038,
-      dustTint: [0.75, 0.88, 1.0],
+      dustTint: [1.0, 0.7, 0.42],
       sunColor: 0xfff6e8,
       sunIntensity: 4.2,
       keyColor: 0xe8f4ff,
       keyIntensity: 2.6,
-      bounceColor: 0x6aa8ff,
+      bounceColor: 0xff8a3c,
       bounceIntensity: 0.7,
-      hemiSky: 0xc8dcff,
-      hemiGround: 0x060814,
+      hemiSky: 0xffdcb8,
+      hemiGround: 0x140804,
       hemiIntensity: 0.48,
-      planeTint: 0x88b4ff,
+      planeTint: 0xff9a4a,
       planeOpacity: 0.08,
       nebula: 0.12,
       skyAurora: 0.05,
-      skyTint: 0xdce8ff,
+      skyTint: 0xffd2a8,
       exposure: 1.08,
       sceneryDensity: 0.12,
       gasGiant: { x: -580, y: -280, z: -1280, scale: 0.32 },

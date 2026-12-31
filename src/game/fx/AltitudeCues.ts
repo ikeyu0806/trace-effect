@@ -1,12 +1,11 @@
 import * as THREE from 'three';
-import { cloneWithMaterials } from '../assets';
 import type { JourneyLook } from '../journey';
 import { GLOW_TEXTURE } from '../PlayerShip';
 import { NOISE_GLSL } from '../render/glsl';
 
 export const PLANE_Y = -5.6;
 const SHADOW_POOL = 20;
-const SCENERY_COUNT = 22;
+const RUNNER_COUNT = 14;
 
 export interface AltitudeBody {
   position: THREE.Vector3;
@@ -34,7 +33,7 @@ void main() {
   float ring = fract(radial * 0.012 - time * 0.03);
   float gaps = smoothstep(0.08, 0.0, abs(ring - 0.5) - 0.16);
   float ice = pow(fbm(vec3(vWorld.xz * 0.05, time * 0.06), 3), 1.6);
-  // 振動する板の上で砂が節へ集まる模様（クラドニ図形）。砂は後ろへ流れ、形は拍より遅く移る。
+  // 炉の脈で震える鋳物砂が、節へ集まってできる模様（クラドニ図形）。砂は後ろへ流れ、形は拍より遅く移る。
   vec2 plate = vec2(vWorld.x, vWorld.z - time * 14.0) * 0.105;
   // 二つの振動の混ざり方。0へ近づけると節がただの格子になるので、下限を残す。
   float mode = 0.86 + 0.3 * sin(time * 0.3);
@@ -51,15 +50,14 @@ void main() {
 
 /**
  * プレイ空間の「床」。Cassiniが環の上を飛ぶ映像やプラネタリウムの黄道面のように、
- * 音で震える砂の平面と接触影で高さ（Y）を読ませる。耳石と楽器の複製を平面上に流して、
- * 避け対象より下を通過する景色にする。
+ * 鋳物砂の平面と接触影で高さ（Y）を読ませる。砂には、湯を流した溝が進む向きに並ぶ。
+ * 飛来物は回る塊、溝は寝たまま動かない長い線なので、当たらない景色だと形で分かる。
  */
 export class AltitudeCues {
   readonly group = new THREE.Group();
   private readonly planeMaterial: THREE.ShaderMaterial;
   private readonly shadows: THREE.Sprite[] = [];
-  private readonly scenery: THREE.Object3D[] = [];
-  private readonly spin = new Float32Array(SCENERY_COUNT);
+  private readonly runners: THREE.Mesh[] = [];
 
   constructor(scene: THREE.Scene) {
     this.planeMaterial = new THREE.ShaderMaterial({
@@ -99,22 +97,48 @@ export class AltitudeCues {
       this.shadows.push(sprite);
       this.group.add(sprite);
     }
+    this.createRunners();
     scene.add(this.group);
   }
 
-  /** 耳石と楽器を、衝突判定のない環上の景色として流す。 */
-  fillScenery(templates: THREE.Object3D[]): void {
-    for (const object of this.scenery) object.removeFromParent();
-    this.scenery.length = 0;
-    if (templates.length === 0) return;
-    for (let index = 0; index < SCENERY_COUNT; index += 1) {
-      const object = cloneWithMaterials(templates[index % templates.length]);
-      object.scale.setScalar(0.35 + Math.random() * 0.7);
-      object.rotation.set(Math.random() * 6, Math.random() * 6, Math.random() * 6);
-      this.placeScenery(object, -20 - Math.random() * 180);
-      this.spin[index] = (Math.random() - 0.5) * 0.4;
-      this.group.add(object);
-      this.scenery.push(object);
+  /** 湯を流した溝の跡。砂の面に描くだけの細長い板で、影のように薄く、両端は砂へ消える。 */
+  private createRunners(): void {
+    const geometry = new THREE.PlaneGeometry(1, 1);
+    geometry.rotateX(-Math.PI / 2);
+    const material = new THREE.ShaderMaterial({
+      transparent: true,
+      depthWrite: false,
+      vertexShader: /* glsl */ `
+        varying vec2 vUv;
+        varying float vDepth;
+        void main() {
+          vUv = uv;
+          vec4 viewPosition = modelViewMatrix * vec4(position, 1.0);
+          vDepth = -viewPosition.z;
+          gl_Position = projectionMatrix * viewPosition;
+        }
+      `,
+      fragmentShader: /* glsl */ `
+        varying vec2 vUv;
+        varying float vDepth;
+        void main() {
+          float across = abs(vUv.x - 0.5) * 2.0;
+          float ends = smoothstep(0.0, 0.25, vUv.y) * smoothstep(1.0, 0.75, vUv.y);
+          float groove = 1.0 - smoothstep(0.35, 0.62, across);
+          float bank = smoothstep(0.5, 0.72, across) * (1.0 - smoothstep(0.72, 1.0, across));
+          // 溝の底に、冷えかけた湯の赤が細く残る。
+          float ember = (1.0 - smoothstep(0.0, 0.16, across)) * 0.5;
+          vec3 color = vec3(0.012, 0.01, 0.012) * groove + vec3(0.16, 0.13, 0.10) * bank + vec3(0.30, 0.05, 0.012) * ember;
+          float alpha = (groove * 0.5 + bank * 0.4) * ends * (1.0 - smoothstep(70.0, 170.0, vDepth));
+          gl_FragColor = vec4(color, alpha);
+        }
+      `,
+    });
+    for (let index = 0; index < RUNNER_COUNT; index += 1) {
+      const runner = new THREE.Mesh(geometry, material);
+      this.placeRunner(runner, -10 - Math.random() * 190);
+      this.group.add(runner);
+      this.runners.push(runner);
     }
   }
 
@@ -140,20 +164,20 @@ export class AltitudeCues {
     }
     for (let index = used; index < this.shadows.length; index += 1) this.shadows[index].visible = false;
 
-    const visibleCount = Math.round(this.scenery.length * THREE.MathUtils.clamp(look.sceneryDensity, 0.08, 1.4));
-    for (let index = 0; index < this.scenery.length; index += 1) {
-      const object = this.scenery[index];
-      const on = index < visibleCount;
-      object.visible = on;
-      if (!on) continue;
-      object.position.z += worldSpeed * 0.72 * delta;
-      object.rotation.y += this.spin[index] * delta;
-      if (object.position.z > 18) this.placeScenery(object, -170 - Math.random() * 40);
+    const visibleCount = Math.round(this.runners.length * THREE.MathUtils.clamp(look.sceneryDensity, 0.08, 1));
+    for (let index = 0; index < this.runners.length; index += 1) {
+      const runner = this.runners[index];
+      runner.visible = index < visibleCount;
+      if (!runner.visible) continue;
+      // 床の砂と同じ速さで流し、地面に付いて見せる。
+      runner.position.z += worldSpeed * 0.72 * delta;
+      if (runner.position.z > 34) this.placeRunner(runner, -190 - Math.random() * 30);
     }
   }
 
-  private placeScenery(object: THREE.Object3D, z: number): void {
-    const side = (Math.random() < 0.5 ? -1 : 1) * (12 + Math.random() * 16);
-    object.position.set(side, PLANE_Y + 0.15 + Math.random() * 0.55, z);
+  private placeRunner(runner: THREE.Mesh, z: number): void {
+    const side = (Math.random() < 0.5 ? -1 : 1) * (9 + Math.random() * 19);
+    runner.scale.set(1.6 + Math.random() * 1.4, 1, 18 + Math.random() * 26);
+    runner.position.set(side, PLANE_Y + 0.03, z);
   }
 }

@@ -20,7 +20,7 @@ export const GAME_CONFIG = {
   spawnIntervalEnd: 0.5,
   maxHazardsStart: 4,
   maxHazardsEnd: 9,
-  frozenNoteInterval: 11,
+  crucibleInterval: 11,
   itemInterval: 6.5,
   firstItemDelay: 3,
   itemSpawnZ: -120,
@@ -65,11 +65,11 @@ export const ITEM_PRESENTATION: Record<ItemKind, ItemPresentation> = {
 };
 
 /**
- * 耳を失った空から、片耳だけの自機へ寄ってくるもの。
- * otolithは「下」を失った耳石（粒 < 石 < 塊）、instrumentは蝋で塞がれた楽器、
- * frozenNoteは誰にも聴かれないまま凍った一音。
+ * 宇宙の鋳物場に残されたもの。炉の脈で目を覚まし、最後に鋳られた自機へ寄ってくる。
+ * spillは固まった湯のしぶき、closedMouldは二つ合わせの鋳型、halfMouldはその片割れ、
+ * miscastは鋳損じの船、crucibleはまだ冷めないるつぼ。
  */
-export type HazardKind = 'otolithGrain' | 'otolithStone' | 'otolithCluster' | 'frozenNote' | 'instrument';
+export type HazardKind = 'spill' | 'halfMould' | 'closedMould' | 'crucible' | 'miscast';
 
 export interface HazardStats {
   hp: number;
@@ -78,9 +78,9 @@ export interface HazardStats {
 }
 
 export const HAZARD_STATS: Record<HazardKind, HazardStats> = {
-  otolithGrain: { hp: 2, radius: 1.05, points: 100 },
-  otolithStone: { hp: 4, radius: 1.65, points: 200 },
-  otolithCluster: { hp: 9, radius: 2.6, points: 400 },
-  frozenNote: { hp: 6, radius: 1.6, points: 500 },
-  instrument: { hp: 5, radius: 1.7, points: 300 },
+  spill: { hp: 2, radius: 1.05, points: 100 },
+  halfMould: { hp: 4, radius: 1.65, points: 200 },
+  closedMould: { hp: 9, radius: 2.6, points: 400 },
+  crucible: { hp: 6, radius: 1.6, points: 500 },
+  miscast: { hp: 5, radius: 1.7, points: 300 },
 };

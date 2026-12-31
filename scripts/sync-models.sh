@@ -5,7 +5,7 @@ set -euo pipefail
 
 BLENDER_WORKS="${BLENDER_WORKS:-$(cd "$(dirname "$0")/../../blender-works" && pwd)}"
 DESTINATION="$(cd "$(dirname "$0")/.." && pwd)/public/models"
-ASSETS=(listening_ear otolith_set waxed_instruments trace_pickups)
+ASSETS=(one_pour_ship foundry_remnants trace_pickups)
 
 mkdir -p "$DESTINATION"
 for asset in "${ASSETS[@]}"; do

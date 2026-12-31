@@ -12,7 +12,13 @@ interface FlashMaterial {
   baseIntensity: number;
 }
 
-const FROZEN_NOTE_GLOW = 0.28;
+const HAZARD_STYLE: Record<HazardKind, ExplosionStyle> = {
+  spill: 'spill',
+  halfMould: 'mould',
+  closedMould: 'mould',
+  miscast: 'miscast',
+  crucible: 'crucible',
+};
 
 export interface Hazard {
   id: number;
@@ -28,7 +34,6 @@ export interface Hazard {
   age: number;
   style: ExplosionStyle;
   materials: FlashMaterial[];
-  marker: THREE.Sprite | null;
   pips: THREE.Sprite[];
 }
 
@@ -38,7 +43,7 @@ const PIP_CRITICAL = new THREE.Color(1.0, 0.32, 0.22);
 const PIP_GONE = new THREE.Color(0.18, 0.16, 0.14);
 const DAMAGE_COLOR = new THREE.Color(0.28, 0.16, 0.1);
 
-/** 耳石、蝋で塞がれた楽器、凍った一音の生成・移動・被弾発光・破棄を扱う。 */
+/** 鋳物場の残り物（しぶき、鋳型、鋳損じ、るつぼ）の生成・移動・被弾発光・破棄を扱う。 */
 export class HazardField {
   readonly hazards: Hazard[] = [];
   private nextId = 1;
@@ -66,8 +71,6 @@ export class HazardField {
     body.traverse((child) => {
       if (!(child instanceof THREE.Mesh)) return;
       const material = child.material as THREE.MeshStandardMaterial;
-      // 凍った一音は波形の輪が見えるところまで光を落とす。強いままだと白い球に潰れる。
-      if (kind === 'frozenNote') material.emissiveIntensity *= FROZEN_NOTE_GLOW;
       materials.push({
         material,
         baseColor: material.color.clone(),
@@ -78,23 +81,7 @@ export class HazardField {
     const pips = this.createPips(stats.hp, stats.radius);
     for (const pip of pips) object.add(pip);
 
-    let marker: THREE.Sprite | null = null;
-    if (kind === 'frozenNote') {
-      marker = new THREE.Sprite(
-        new THREE.SpriteMaterial({
-          map: GLOW_TEXTURE(),
-          color: 0x47c8ff,
-          blending: THREE.AdditiveBlending,
-          depthWrite: false,
-          transparent: true,
-          opacity: 0.25,
-        }),
-      );
-      marker.scale.setScalar(stats.radius * 3.4);
-      object.add(marker);
-    }
-
-    const spinScale = kind === 'instrument' ? 0.9 : kind === 'otolithGrain' ? 1.6 : 0.7;
+    const spinScale = kind === 'miscast' ? 0.9 : kind === 'spill' ? 1.6 : 0.7;
     const hazard: Hazard = {
       id: this.nextId++,
       kind,
@@ -107,9 +94,8 @@ export class HazardField {
       radius: stats.radius,
       flash: 0,
       age: 0,
-      style: kind === 'frozenNote' ? 'note' : kind === 'instrument' ? 'instrument' : 'otolith',
+      style: HAZARD_STYLE[kind],
       materials,
-      marker,
       pips,
     };
     this.scene.add(object);
@@ -163,7 +149,7 @@ export class HazardField {
     return hazard.hp <= 0;
   }
 
-  update(delta: number, elapsed: number): void {
+  update(delta: number): void {
     for (const hazard of this.hazards) {
       hazard.age += delta;
       hazard.position.addScaledVector(hazard.velocity, delta);
@@ -186,7 +172,6 @@ export class HazardField {
       }
       const near = THREE.MathUtils.clamp((hazard.position.z + 110) / 90, 0.15, 1);
       for (const pip of hazard.pips) pip.scale.setScalar(0.34 + near * 0.12);
-      if (hazard.marker) hazard.marker.material.opacity = 0.2 + Math.sin(elapsed * 6 + hazard.id) * 0.08;
     }
   }
 

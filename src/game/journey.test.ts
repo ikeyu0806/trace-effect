@@ -10,16 +10,16 @@ describe('sampleJourney', () => {
     expect(look.planeOpacity).toBeGreaterThan(0.25);
   });
 
-  it('passes the frozen chorus, then a denser otolith drift', () => {
-    expect(sampleJourney(0.28).id).toBe('chorus');
-    expect(sampleJourney(0.5).id).toBe('drift');
+  it('passes the ice quench, then a denser drift of broken moulds', () => {
+    expect(sampleJourney(0.28).id).toBe('quench');
+    expect(sampleJourney(0.5).id).toBe('moulds');
     expect(sampleJourney(0.5).sceneryDensity).toBeGreaterThan(sampleJourney(0.28).sceneryDensity);
   });
 
-  it('fills the sky with warm noise before the singing star', () => {
-    expect(sampleJourney(0.72).id).toBe('noise');
+  it('fills the sky with warm ash before the furnace star', () => {
+    expect(sampleJourney(0.72).id).toBe('ash');
     expect(sampleJourney(0.72).nebula).toBeGreaterThan(0.7);
-    expect(sampleJourney(0.96).id).toBe('star');
+    expect(sampleJourney(0.96).id).toBe('furnace');
     expect(sampleJourney(0.96).destination).toContain('STAR');
   });
 

@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { NOISE_GLSL } from '../render/glsl';
 import { ParticleSystem, SparkSystem } from './Particles';
 
-export type ExplosionStyle = 'otolith' | 'instrument' | 'note' | 'ship';
+export type ExplosionStyle = 'spill' | 'mould' | 'miscast' | 'crucible' | 'ship';
 
 const BILLBOARD_VERTEX = /* glsl */ `
 varying vec2 vUv;
@@ -71,21 +71,22 @@ interface FlashLight {
 }
 
 const STYLE_COLORS: Record<ExplosionStyle, { hot: THREE.Color; cool: THREE.Color; spark: THREE.Color; ring: THREE.Color }> = {
-  // 爆発は燃焼ではなく、閉じ込められていた音が戻る瞬間。岩の橙ではなく音の色を持たせる。
-  otolith: { hot: new THREE.Color(0.95, 0.93, 1.0), cool: new THREE.Color(0.2, 0.12, 0.6), spark: new THREE.Color(0.75, 0.7, 1.0), ring: new THREE.Color(0.62, 0.55, 1.0) },
-  instrument: { hot: new THREE.Color(1.0, 0.82, 0.45), cool: new THREE.Color(0.42, 0.1, 0.28), spark: new THREE.Color(1.0, 0.72, 0.3), ring: new THREE.Color(1.0, 0.66, 0.25) },
-  note: { hot: new THREE.Color(0.75, 1.0, 1.0), cool: new THREE.Color(0.05, 0.3, 0.7), spark: new THREE.Color(0.4, 0.9, 1.0), ring: new THREE.Color(0.3, 0.85, 1.0) },
+  // 割れた隙間から、閉じ込められていた炉の熱が戻る。冷えた鉄は赤く、型は白い塗型の粉、るつぼは湯の金色。
+  spill: { hot: new THREE.Color(1.0, 0.74, 0.5), cool: new THREE.Color(0.32, 0.06, 0.16), spark: new THREE.Color(1.0, 0.6, 0.32), ring: new THREE.Color(0.75, 0.42, 0.62) },
+  mould: { hot: new THREE.Color(0.8, 0.52, 0.34), cool: new THREE.Color(0.42, 0.12, 0.05), spark: new THREE.Color(1.0, 0.82, 0.62), ring: new THREE.Color(0.85, 0.62, 0.45) },
+  miscast: { hot: new THREE.Color(1.0, 0.62, 0.3), cool: new THREE.Color(0.4, 0.05, 0.04), spark: new THREE.Color(1.0, 0.5, 0.2), ring: new THREE.Color(1.0, 0.45, 0.2) },
+  crucible: { hot: new THREE.Color(0.95, 0.68, 0.26), cool: new THREE.Color(0.7, 0.16, 0.02), spark: new THREE.Color(1.0, 0.72, 0.22), ring: new THREE.Color(1.0, 0.62, 0.16) },
   ship: { hot: new THREE.Color(1.0, 0.9, 0.8), cool: new THREE.Color(0.65, 0.05, 0.12), spark: new THREE.Color(1.0, 0.5, 0.35), ring: new THREE.Color(1.0, 0.3, 0.3) },
 };
 
-const CHUNK_TRAIL = new THREE.Color(0.6, 0.5, 1.0);
-const CHUNK_TRAIL_END = new THREE.Color(0.1, 0.02, 0.3);
+const CHUNK_TRAIL = new THREE.Color(1.0, 0.5, 0.22);
+const CHUNK_TRAIL_END = new THREE.Color(0.3, 0.02, 0.02);
 
-/** 撃破1回で広がる音の輪の数と、輪どうしの間隔（秒）。 */
+/** 撃破1回で広がる熱の輪の数と、輪どうしの間隔（秒）。 */
 const ECHO_RINGS = 3;
 const ECHO_GAP = 0.09;
 
-/** 火球、音の輪、火花、残り火、煙、破片、閃光をまとめて管理する。 */
+/** 火球、熱の輪、火花、残り火、煙、破片、閃光をまとめて管理する。 */
 export class Explosions {
   readonly group = new THREE.Group();
   readonly glow = new ParticleSystem(5000, 'glow');
@@ -139,21 +140,24 @@ export class Explosions {
       this.group.add(ring);
       this.shockwaves.push({ mesh: ring, age: 1, life: 1, startScale: 1, endScale: 1, velocity: new THREE.Vector3() });
     }
-    const grainGeometry = new THREE.CylinderGeometry(0.34, 0.34, 0.9, 6);
-    const shardGeometry = new THREE.BoxGeometry(0.9, 0.08, 0.5);
-    const waxGeometry = new THREE.IcosahedronGeometry(0.4, 1);
-    const calciteMaterial = new THREE.MeshStandardMaterial({ color: 0xb4c0c0, roughness: 0.7, flatShading: true, emissive: 0x1a1440 });
-    const bronzeMaterial = new THREE.MeshStandardMaterial({ color: 0x8c8a62, roughness: 0.35, metalness: 0.85 });
-    const waxMaterial = new THREE.MeshStandardMaterial({ color: 0xd07a1c, roughness: 0.35, emissive: 0x5a2202 });
-    const frostMaterial = new THREE.MeshStandardMaterial({ color: 0x40c8ff, emissive: 0x2aa8ff, emissiveIntensity: 2, roughness: 0.2 });
+    const shardGeometry = new THREE.CylinderGeometry(0.5, 0.62, 0.22, 5, 1, false, 0, Math.PI * 1.2);
+    const plateGeometry = new THREE.BoxGeometry(0.9, 0.08, 0.5);
+    const dropGeometry = new THREE.IcosahedronGeometry(0.4, 1);
+    const clayMaterial = new THREE.MeshStandardMaterial({ color: 0x7a4a3a, roughness: 0.85, flatShading: true });
+    const limeMaterial = new THREE.MeshStandardMaterial({ color: 0xd8d2c4, roughness: 0.9, flatShading: true });
+    const ironMaterial = new THREE.MeshStandardMaterial({ color: 0x6c6470, roughness: 0.35, metalness: 0.8 });
+    const moltenMaterial = new THREE.MeshStandardMaterial({ color: 0x5a1204, emissive: 0xff5a14, emissiveIntensity: 1.6, roughness: 0.4 });
     const chunkLooks = [
-      { style: 'otolith', geometry: grainGeometry, material: calciteMaterial },
-      { style: 'instrument', geometry: shardGeometry, material: bronzeMaterial },
-      { style: 'note', geometry: shardGeometry, material: frostMaterial },
-      { style: 'otolith', geometry: grainGeometry, material: calciteMaterial },
-      { style: 'instrument', geometry: waxGeometry, material: waxMaterial },
+      { style: 'mould', geometry: shardGeometry, material: clayMaterial },
+      { style: 'spill', geometry: dropGeometry, material: ironMaterial },
+      { style: 'miscast', geometry: plateGeometry, material: ironMaterial },
+      { style: 'crucible', geometry: dropGeometry, material: moltenMaterial },
+      { style: 'mould', geometry: shardGeometry, material: limeMaterial },
+      { style: 'spill', geometry: dropGeometry, material: moltenMaterial },
+      { style: 'miscast', geometry: dropGeometry, material: moltenMaterial },
+      { style: 'crucible', geometry: shardGeometry, material: clayMaterial },
     ] as const;
-    for (let index = 0; index < 110; index += 1) {
+    for (let index = 0; index < 112; index += 1) {
       const look = chunkLooks[index % chunkLooks.length];
       const mesh = new THREE.Mesh<THREE.BufferGeometry, THREE.Material>(look.geometry, look.material);
       mesh.visible = false;
@@ -206,7 +210,7 @@ export class Explosions {
         drag: 1.6,
       });
     }
-    const smokeColor = style === 'note' ? this.scratchColor.setRGB(0.05, 0.12, 0.2) : style === 'otolith' ? this.scratchColor.setRGB(0.13, 0.14, 0.17) : this.scratchColor.setRGB(0.08, 0.07, 0.07);
+    const smokeColor = style === 'mould' ? this.scratchColor.setRGB(0.16, 0.14, 0.12) : this.scratchColor.setRGB(0.09, 0.07, 0.07);
     for (let index = 0; index < 10 + size * 6; index += 1) {
       const direction = this.scratch.randomDirection();
       this.smoke.spawn({
@@ -286,7 +290,7 @@ export class Explosions {
   }
 
   private spawnChunk(position: THREE.Vector3, size: number, style: ExplosionStyle, drift: THREE.Vector3): void {
-    const wanted = style === 'ship' ? 'otolith' : style;
+    const wanted = style === 'ship' ? 'miscast' : style;
     let chunk = this.chunks[this.chunkCursor];
     for (let attempt = 0; attempt < this.chunks.length; attempt += 1) {
       const candidate = this.chunks[(this.chunkCursor + attempt) % this.chunks.length];

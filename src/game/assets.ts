@@ -10,13 +10,13 @@ export interface GameAssets {
   missile: THREE.Object3D;
 }
 
-/** 飛来物の種類ごとのmodel。耳石は粒の数で、壊れにくさを見分けられるように分ける。 */
+/** 飛来物の種類ごとのmodel（blender-works foundry_remnants）。 */
 const HAZARD_NODES: Record<HazardKind, readonly string[]> = {
-  otolithGrain: ['Otolith.GrainA', 'Otolith.GrainB'],
-  otolithStone: ['Otolith.StoneA', 'Otolith.StoneB'],
-  otolithCluster: ['Otolith.ClusterA', 'Otolith.ClusterB'],
-  frozenNote: ['Otolith.FrozenNote'],
-  instrument: ['Waxed.Bell', 'Waxed.Drum', 'Waxed.Horn', 'Waxed.Fork', 'Waxed.Keys', 'Waxed.MusicBox'],
+  spill: ['SpillCrown', 'SpillStrand'],
+  halfMould: ['HalfUpper', 'HalfLower'],
+  closedMould: ['MouldTight', 'MouldSlipped'],
+  crucible: ['Crucible'],
+  miscast: ['ShortPour', 'FusedPair', 'UncutTree'],
 };
 
 /** アイテム種別ごとのemblem model（blender-works trace_pickups）。 */
@@ -37,7 +37,7 @@ export function normalizeName(name: string): string {
   return name.replace(/[^A-Za-z0-9]/g, '').toLowerCase();
 }
 
-export function findNode(root: THREE.Object3D, blenderName: string): THREE.Object3D | undefined {
+function findNode(root: THREE.Object3D, blenderName: string): THREE.Object3D | undefined {
   const wanted = normalizeName(blenderName);
   let found: THREE.Object3D | undefined;
   root.traverse((child) => {
@@ -46,7 +46,7 @@ export function findNode(root: THREE.Object3D, blenderName: string): THREE.Objec
   return found;
 }
 
-function requireNode(root: THREE.Object3D, blenderName: string): THREE.Object3D {
+export function requireNode(root: THREE.Object3D, blenderName: string): THREE.Object3D {
   const node = findNode(root, blenderName);
   if (!node) throw new Error(`model node not found: ${blenderName}`);
   return node;
@@ -88,9 +88,9 @@ function prepareMaterials(root: THREE.Object3D, environmentIntensity: number): v
 export async function loadGameAssets(onProgress: (ratio: number) => void): Promise<GameAssets> {
   const loader = new GLTFLoader();
   loader.setMeshoptDecoder(MeshoptDecoder);
-  const files = ['listening_ear', 'otolith_set', 'waxed_instruments', 'trace_pickups'] as const;
+  const files = ['one_pour_ship', 'foundry_remnants', 'trace_pickups'] as const;
   let loaded = 0;
-  const [shipGltf, otolithGltf, instrumentGltf, pickupGltf] = await Promise.all(
+  const [shipGltf, remnantGltf, pickupGltf] = await Promise.all(
     files.map(async (file) => {
       const gltf = await loader.loadAsync(`/models/${file}.glb`);
       loaded += 1;
@@ -101,18 +101,16 @@ export async function loadGameAssets(onProgress: (ratio: number) => void): Promi
 
   const ship = shipGltf.scene;
   prepareMaterials(ship, 1.1);
-  prepareMaterials(otolithGltf.scene, 0.6);
-  prepareMaterials(instrumentGltf.scene, 1.2);
+  prepareMaterials(remnantGltf.scene, 1);
   prepareMaterials(pickupGltf.scene, 1);
 
-  const hazardScenes = new THREE.Group().add(otolithGltf.scene, instrumentGltf.scene);
   const hazards = Object.fromEntries(
-    Object.entries(HAZARD_NODES).map(([kind, nodes]) => [kind, nodes.map((node) => centeredTemplate(requireNode(hazardScenes, node)))]),
+    Object.entries(HAZARD_NODES).map(([kind, nodes]) => [kind, nodes.map((node) => centeredTemplate(requireNode(remnantGltf.scene, `Foundry.${node}`)))]),
   ) as Record<HazardKind, THREE.Object3D[]>;
   const itemEmblems = Object.fromEntries(
     ITEM_KINDS.map((kind) => [kind, detachTemplate(requireNode(pickupGltf.scene, `Pickups.${EMBLEM_NODES[kind]}`))]),
   ) as Record<ItemKind, THREE.Object3D>;
-  const missile = detachTemplate(requireNode(ship, 'ListeningEar.HairCell'));
+  const missile = detachTemplate(requireNode(ship, 'OnePour.Bead'));
   return { ship, hazards, itemEmblems, missile };
 }
 

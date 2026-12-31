@@ -69,8 +69,6 @@ const FLASH_HIT = new THREE.Color(1.0, 0.72, 0.42);
 const MAX_PIXEL_RATIO = 1.5;
 const MIN_RENDER_SCALE = 0.55;
 const CAMERA_FOV = 54;
-/** 被弾後の眩暈が収まるまでの秒数。無敵時間の内側に収める。 */
-const VERTIGO_DURATION = 1.5;
 /** 視差軽減の設定で、揺れと拍の明滅に掛ける係数。 */
 const REDUCED_MOTION_SCALE = 0.2;
 
@@ -102,7 +100,7 @@ export class TraceGame {
   private state: GameState = createGameState();
 
   private spawnTimer = 1.2;
-  private frozenNoteTimer: number = GAME_CONFIG.frozenNoteInterval * 0.6;
+  private crucibleTimer: number = GAME_CONFIG.crucibleInterval * 0.6;
   private itemTimer: number = GAME_CONFIG.firstItemDelay;
   private hitStop = 0;
   private approachTime = 0;
@@ -110,7 +108,6 @@ export class TraceGame {
   private shake = 0;
   private impact = 0;
   private novaFlash = 0;
-  private vertigo = 0;
   private novaRadius: number | null = null;
   private readonly novaOrigin = new THREE.Vector3();
   private worldSpeed: number = GAME_CONFIG.hazardSpeedStart;
@@ -208,7 +205,7 @@ export class TraceGame {
       sprite.scale.setScalar(scale);
       return sprite;
     };
-    this.targetStar.add(glow(0xffffff, 6, 1.6), glow(0x8fdcff, 2, 5), glow(0x4f8dff, 0.6, 14));
+    this.targetStar.add(glow(0xfff0d8, 6, 1.6), glow(0xffa64a, 2, 5), glow(0xff5a1e, 0.6, 14));
     this.targetStar.position.set(0, 4.5, -140);
     this.scene.add(this.targetStar);
   }
@@ -232,7 +229,7 @@ export class TraceGame {
   private async load(): Promise<void> {
     try {
       const assets = await loadGameAssets((ratio) => this.ui.loadingProgress.style.setProperty('--loaded', `${ratio}`));
-      const ship = new PlayerShip(assets.ship, this.scene);
+      const ship = new PlayerShip(assets.ship, this.scene, this.renderer);
       ship.root.position.copy(SHIP_HOME);
       ship.root.rotation.set(0.04, Math.PI, 0);
       this.scene.add(ship.root);
@@ -241,9 +238,11 @@ export class TraceGame {
         ship,
         hazards: new HazardField(assets, this.scene),
         items: new ItemField(assets.itemEmblems, this.scene, this.ui.itemTags),
-        weapons: new WeaponSystem(this.scene, this.explosions, assets.missile, ship, (weapon) => this.audio.shot(weapon)),
+        weapons: new WeaponSystem(this.scene, this.explosions, assets.missile, ship, (weapon) => {
+          ship.showShot();
+          this.audio.shot(weapon);
+        }),
       };
-      this.altitude.fillScenery([...assets.hazards.otolithStone, ...assets.hazards.otolithGrain, ...assets.hazards.instrument]);
       await this.prewarm(assets);
       this.world = world;
       this.ui.loading.hidden = true;
@@ -404,8 +403,8 @@ export class TraceGame {
     this.reticle.visible = true;
     this.audio.setDepth(0);
     this.audio.start();
-    this.ui.status.textContent = '歌う星へ向けて飛び立った';
-    this.toast('LISTEN', 0xffb38a);
+    this.ui.status.textContent = '炉の星へ向けて飛び立った';
+    this.toast('TO THE FURNACE', 0xffc890);
     this.clock.getDelta();
     this.updateHud(true);
   }
@@ -413,7 +412,7 @@ export class TraceGame {
   private reset(): void {
     this.state = createGameState();
     this.spawnTimer = 1.2;
-    this.frozenNoteTimer = GAME_CONFIG.frozenNoteInterval * 0.6;
+    this.crucibleTimer = GAME_CONFIG.crucibleInterval * 0.6;
     this.itemTimer = GAME_CONFIG.firstItemDelay;
     this.hitStop = 0;
     this.approachTime = 0;
@@ -421,7 +420,6 @@ export class TraceGame {
     this.novaRadius = null;
     this.novaFlash = 0;
     this.impact = 0;
-    this.vertigo = 0;
     this.shake = 0;
     this.releaseInput();
     this.pointerX = 0;
@@ -481,7 +479,7 @@ export class TraceGame {
     this.updateInput(delta);
     this.moveShip(delta, elapsed, world.ship);
     this.spawnHazards(delta, intensity, world);
-    world.hazards.update(delta, elapsed);
+    world.hazards.update(delta);
     this.updateNova(delta, world);
     this.checkShipCollisions(world);
 
@@ -544,17 +542,17 @@ export class TraceGame {
     const maxHazards = Math.round(THREE.MathUtils.lerp(GAME_CONFIG.maxHazardsStart, GAME_CONFIG.maxHazardsEnd, intensity));
     if (this.spawnTimer <= 0 && world.hazards.hazards.length < maxHazards) {
       const roll = Math.random();
-      const instrumentShare = 0.2 + intensity * 0.15;
+      const miscastShare = 0.2 + intensity * 0.15;
       const kind: HazardKind =
-        roll < instrumentShare ? 'instrument' : roll < instrumentShare + 0.16 ? 'otolithCluster' : roll < instrumentShare + 0.5 ? 'otolithStone' : 'otolithGrain';
+        roll < miscastShare ? 'miscast' : roll < miscastShare + 0.16 ? 'closedMould' : roll < miscastShare + 0.5 ? 'halfMould' : 'spill';
       this.spawnHazard(kind, world);
       const interval = THREE.MathUtils.lerp(GAME_CONFIG.spawnIntervalStart, GAME_CONFIG.spawnIntervalEnd, intensity);
       this.spawnTimer = interval * (0.65 + Math.random() * 0.7);
     }
-    this.frozenNoteTimer -= delta;
-    if (this.frozenNoteTimer <= 0) {
-      this.spawnHazard('frozenNote', world);
-      this.frozenNoteTimer = GAME_CONFIG.frozenNoteInterval * (0.8 + Math.random() * 0.4);
+    this.crucibleTimer -= delta;
+    if (this.crucibleTimer <= 0) {
+      this.spawnHazard('crucible', world);
+      this.crucibleTimer = GAME_CONFIG.crucibleInterval * (0.8 + Math.random() * 0.4);
     }
     this.itemTimer -= delta;
     if (this.itemTimer <= 0) {
@@ -563,7 +561,7 @@ export class TraceGame {
     }
   }
 
-  /** アイテムは耳石より遅く、自機が届く範囲を通るように流す。 */
+  /** アイテムは飛来物より遅く、自機が届く範囲を通るように流す。 */
   private spawnItem(world: World): void {
     const halfWidth = GAME_CONFIG.fieldWidth * 0.42;
     const start = new THREE.Vector3(
@@ -596,7 +594,7 @@ export class TraceGame {
           THREE.MathUtils.randFloat(GAME_CONFIG.fieldMinY, GAME_CONFIG.fieldMaxY),
           0,
         );
-    const speedScale = kind === 'otolithGrain' ? 1.15 : kind === 'otolithCluster' ? 0.82 : kind === 'instrument' ? 0.95 : 1;
+    const speedScale = kind === 'spill' ? 1.15 : kind === 'closedMould' ? 0.82 : kind === 'miscast' ? 0.95 : 1;
     const velocity = target.sub(start).normalize().multiplyScalar(this.worldSpeed * speedScale);
     world.hazards.spawn(kind, start, velocity);
   }
@@ -615,13 +613,14 @@ export class TraceGame {
     const drift = hazard.velocity.clone().multiplyScalar(0.55);
     this.explosions.explode(hazard.position, hazard.radius, hazard.style, drift);
     this.shake = Math.min(1.4, this.shake + hazard.radius * 0.14);
-    this.audio.effect(hazard.kind === 'otolithCluster' || hazard.kind === 'frozenNote' ? 'explodeBig' : 'explode');
-    if (hazard.kind === 'otolithCluster' || hazard.kind === 'frozenNote') this.hitStop = Math.max(this.hitStop, GAME_CONFIG.hitStopDuration);
-    if (hazard.kind === 'instrument') this.audio.effect('release');
-    if (hazard.kind === 'frozenNote') this.audio.effect('thaw');
+    this.audio.effect(hazard.kind === 'closedMould' || hazard.kind === 'crucible' ? 'explodeBig' : 'explode');
+    if (hazard.kind === 'closedMould' || hazard.kind === 'crucible') this.hitStop = Math.max(this.hitStop, GAME_CONFIG.hitStopDuration);
+    if (hazard.kind === 'miscast') this.audio.effect('chime');
+    if (hazard.kind === 'crucible') this.audio.effect('pour');
     if (scored) {
       this.state = registerCut(this.state, HAZARD_STATS[hazard.kind].points);
-      const split = hazard.kind === 'otolithCluster' ? 'otolithStone' : hazard.kind === 'otolithStone' && Math.random() < 0.6 ? 'otolithGrain' : null;
+      // 合わせ型は二つの片割れへ分かれ、片割れは残っていた湯をしぶきにして散らす。
+      const split = hazard.kind === 'closedMould' ? 'halfMould' : hazard.kind === 'halfMould' && Math.random() < 0.6 ? 'spill' : null;
       if (split) {
         for (const side of [-1, 1]) {
           const offset = new THREE.Vector3(side * hazard.radius * 0.5, THREE.MathUtils.randFloatSpread(hazard.radius * 0.4), 0);
@@ -656,12 +655,12 @@ export class TraceGame {
         this.shake = Math.min(1.6, this.shake + 0.6);
         this.impact = Math.max(this.impact, 0.35);
         this.toast('SHIELD BREAK', ITEM_PRESENTATION.shield.color);
-        this.ui.status.textContent = '鼓膜が一度だけ身代わりになった';
+        this.ui.status.textContent = '離型の膜が一度だけ身代わりになった';
       } else {
         this.audio.effect(outcome === 'gameover' ? 'gameover' : 'damage');
         this.shake = 1.6;
         this.impact = 1;
-        this.vertigo = 1;
+        world.ship.reheat();
         this.flashImpact();
         this.explosions.explode(ship, 0.9, 'ship', new THREE.Vector3(0, 0, 6));
         if (outcome === 'gameover') {
@@ -671,10 +670,10 @@ export class TraceGame {
           this.audio.stop(1.6);
           this.reticle.visible = false;
           this.releaseInput();
-          this.ui.status.textContent = '平衡を失い、何も聴こえなくなった';
+          this.ui.status.textContent = '船は溶けて、湯に戻った';
         } else {
-          this.toast(`VERTIGO  LIFE ×${this.state.lives}`, 0xff4a6a);
-          this.ui.status.textContent = `被弾して眩暈。残機${this.state.lives}`;
+          this.toast(`LIFE ×${this.state.lives}`, 0xff4a6a);
+          this.ui.status.textContent = `被弾して熱が戻った。残機${this.state.lives}`;
         }
       }
       this.updateHud(true);
@@ -745,9 +744,9 @@ export class TraceGame {
     world.items.clear();
     this.releaseInput();
     this.reticle.visible = false;
-    this.ui.status.textContent = '歌う星へ最接近';
+    this.ui.status.textContent = '炉の星へ最接近';
     this.ui.hud.classList.add('is-approaching');
-    this.toast('THE SINGING STAR', 0xfff1bf);
+    this.toast('THE FURNACE STAR', 0xfff1bf);
   }
 
   private updateApproach(delta: number, world: World): void {
@@ -778,7 +777,7 @@ export class TraceGame {
     this.ui.end.hidden = false;
     this.ui.end.dataset.result = completed ? 'complete' : 'gameover';
     this.ui.endTitle.textContent = completed ? 'GAME CLEAR' : 'GAME OVER';
-    this.ui.endNote.textContent = completed ? '星の歌を、いちばん近くで聴いた。' : '眩暈の中で、歌が途切れた。';
+    this.ui.endNote.textContent = completed ? '炉の火を浴びて、船はようやく仕上がった。' : '船は溶けて、また湯に戻った。';
     this.ui.endScore.textContent = this.state.score.toLocaleString('en-US');
     this.ui.endKills.textContent = `${this.state.kills}`;
     this.ui.shareButton.href = xShareUrl(
@@ -893,9 +892,6 @@ export class TraceGame {
     );
     this.camera.lookAt(this.scratch);
     this.camera.rotateZ(-(this.world?.ship.root.rotation.z ?? 0) * 0.06 + Math.sin(elapsed * 0.4) * 0.004 + (this.groove.index % 2 === 0 ? 1 : -1) * beat * 0.007);
-    // 耳石が当たると平衡を失い、画面がゆっくり傾いで戻る（眩暈）。照準と弾道は変えない。
-    this.vertigo = Math.max(0, this.vertigo - delta / VERTIGO_DURATION);
-    this.camera.rotateZ(Math.sin((1 - this.vertigo) * Math.PI * 3) * this.vertigo * this.vertigo * 0.13 * motion);
     this.camera.fov = CAMERA_FOV - beat * 0.9;
     this.camera.updateProjectionMatrix();
   }
@@ -934,7 +930,7 @@ export class TraceGame {
       if (world && phase === 'playing') this.updatePlaying(delta, elapsed, world);
       else if (world && phase === 'approach') this.updateApproach(delta, world);
       else if (world && phase === 'gameover') {
-        world.hazards.update(delta, elapsed);
+        world.hazards.update(delta);
         this.cullHazards(world);
         if (this.endDelay > 0) {
           this.endDelay -= delta;
@@ -947,6 +943,8 @@ export class TraceGame {
           overdrive: this.state.overdrive > 0,
           invulnerable: this.state.invulnerable > 0 && phase === 'playing',
           pulse: this.groove.pulse * this.motionScale(),
+          weaponColor: ITEM_PRESENTATION[this.state.weapon].color,
+          firing: this.state.weapon === 'laser' && phase === 'playing' && (this.pointerFiring || this.spacePressed),
           worldSpeed: this.worldSpeed,
           camera: this.camera,
           exhaust: this.explosions.glow,
@@ -962,7 +960,7 @@ export class TraceGame {
       this.reticle.rotation.z = elapsed * 0.6;
       this.targetStar.position.z = phase === 'approach' ? this.targetStar.position.z : THREE.MathUtils.lerp(-140, -70, flightIntensity(this.state.elapsed));
       if (phase !== 'approach') {
-        // 目的の星が歌の源だと読めるよう、拍で膨らませる。
+        // 目的の星が脈打つ炉だと読めるよう、拍で膨らませる。
         const swell = 1 + this.groove.pulse * this.motionScale() * 0.45;
         this.targetStar.scale.setScalar(THREE.MathUtils.lerp(1, 2.2, flightIntensity(this.state.elapsed)) * swell);
       }

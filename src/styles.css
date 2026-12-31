@@ -79,8 +79,8 @@
     box-shadow: 0 0 .8rem color-mix(in srgb, var(--item-color) 55%, transparent);
   }
   .legend svg { inline-size: 1.1rem; block-size: 1.1rem; fill: currentColor; filter: drop-shadow(0 0 .25rem var(--item-color)); }
-  .intro-premise { color: #ffe3d0; font-size: clamp(.86rem, .8rem + .3vi, 1.05rem); line-height: 1.9; letter-spacing: .12em; }
-  .end-note { color: #ffe3d0; font-size: .9rem; letter-spacing: .1em; }
+  .intro-premise { color: #f3e6d6; font-size: clamp(.86rem, .8rem + .3vi, 1.05rem); line-height: 1.9; letter-spacing: .12em; }
+  .end-note { color: #f3e6d6; font-size: .9rem; letter-spacing: .1em; }
   .intro-note { color: var(--muted); font-size: .66rem; letter-spacing: .1em; }
   .threat-markers { position: fixed; inset: 0; z-index: 1; pointer-events: none; overflow: hidden; }
   .threat-marker {
@@ -128,10 +128,10 @@
   .life {
     inline-size: 1.5rem;
     block-size: 1.5rem;
-    background: linear-gradient(to bottom, #ffd9b8, #ff7a5c);
-    /* 渦（蝸牛）と右上の輪（半規管）だけにした自機の略図。 */
-    mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2.6' stroke-linecap='round'%3E%3Cpath d='M9 15.5a1.6 1.6 0 1 1 1.7-1.7a4 4 0 1 1-4-3.9a6.5 6.5 0 1 1-4.6 2.4'/%3E%3Ccircle cx='17' cy='7' r='5.2' stroke-width='2.2'/%3E%3C/svg%3E") center / contain no-repeat;
-    filter: drop-shadow(0 0 .35rem rgb(255 122 92 / 80%));
+    background: linear-gradient(to bottom, #fff, #a9bbd0);
+    /* 上から見た自機の略図。細い船首、三日月に切れた船尾、三日月の操縦席。 */
+    mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill-rule='evenodd'%3E%3Cpath d='M12 1C15.5 7 18.6 13.5 18.8 22.5C16 18.6 8 18.6 5.2 22.5C5.4 13.5 8.5 7 12 1ZM12 9.4C10 11 9 12.8 8.4 15.6C10.4 13.6 13.6 13.6 15.6 15.6C15 12.8 14 11 12 9.4Z'/%3E%3C/svg%3E") center / contain no-repeat;
+    filter: drop-shadow(0 0 .35rem rgb(170 205 255 / 70%));
     transition: opacity 220ms ease, transform 220ms ease;
   }
   .life.is-lost { opacity: .14; transform: scale(.7); filter: none; }
@@ -273,5 +273,14 @@
 @media (min-aspect-ratio: 27/20) { .intro { place-content: center start; padding-inline-start: clamp(2rem, 7vi, 8rem); padding-block-end: 2rem; background: linear-gradient(to right, rgb(2 5 13 / 84%) 20%, transparent 68%); } .intro-copy { max-inline-size: 34rem; } }
 @media (max-height: 600px) { .intro { padding-block-end: 1.5rem; } .intro-copy { gap: .7rem; } .controls { gap: .25rem; padding-block: .5rem; } .mouse-control { display: none !important; } }
 @media (max-width: 720px) { .controls { display: none; } .legend { font-size: .56rem; } }
+/* 幅の狭い縦画面では、残機5つと区間名で上の段が埋まる。得点は残機とNOVAの下の段へ下げる。 */
+@media (max-width: 480px) {
+  .lives { gap: .3rem; }
+  .life { inline-size: 1.3rem; block-size: 1.3rem; }
+  .destination { font-size: .56rem; letter-spacing: .12em; }
+  .hud-score { inset-block-start: 6rem; }
+  /* 白い船体に重なっても、武器名が読めるようにする。 */
+  .weapon { background: rgb(4 9 20 / 72%); }
+}
 @media (prefers-reduced-motion: reduce) { button, .life, .progress i { transition: none; } body.is-hit .impact { animation: none; } }
 @media (forced-colors: active) { button, .life { border-color: ButtonText; } .progress, .progress i { background: CanvasText; } }

@@ -114,7 +114,6 @@ export class WeaponSystem {
   private readonly origin = new THREE.Vector3();
   private readonly scratch = new THREE.Vector3();
   private readonly forward = new THREE.Vector3(0, 0, -1);
-  private readonly modelForward = new THREE.Vector3(0, 0, 1);
 
   constructor(
     private readonly scene: THREE.Scene,
@@ -353,7 +352,7 @@ export class WeaponSystem {
         missile.velocity.copy(steerTowards(missile.velocity, missile.object.position, missile.object.position.clone().add(this.forward), 2, delta));
       }
       missile.object.position.addScaledVector(missile.velocity, delta);
-      missile.object.quaternion.setFromUnitVectors(this.modelForward, this.scratch.copy(missile.velocity).normalize());
+      missile.object.quaternion.setFromUnitVectors(this.forward, this.scratch.copy(missile.velocity).normalize());
       const tail = missile.object.position.clone().addScaledVector(this.scratch, -0.5);
       this.explosions.glow.spawn({ position: tail, velocity: new THREE.Vector3(), life: 0.18, size: 0.55, sizeEnd: 0.1, color: flame, drag: 0 });
       if (Math.random() < 0.7) {
