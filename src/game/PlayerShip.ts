@@ -27,12 +27,13 @@ varying vec3 vNormalView;
 varying vec3 vViewPosition;
 ${NOISE_GLSL}
 void main() {
-  float along = 1.0 - vUv.y;
+  // 補間の誤差で負になったままpowへ渡さない。
+  float along = max(1.0 - vUv.y, 0.0);
   float flicker = fbm(vec3(vUv.x * 6.0, vUv.y * 5.0 - time * 14.0, time * 2.0), 3);
   float facing = abs(dot(normalize(vNormalView), normalize(vViewPosition)));
   float body = pow(along, 1.6) * (0.55 + flicker * 0.9);
   // 炉の脈と同じ疎密。後ろへ流れる縞として見せる。
-  float diamonds = 0.45 + 0.55 * pow(0.5 + 0.5 * sin(vUv.y * 34.0 - time * 30.0), 2.0);
+  float diamonds = 0.45 + 0.55 * pow(max(0.5 + 0.5 * sin(vUv.y * 34.0 - time * 30.0), 0.0), 2.0);
   vec3 color = mix(edgeColor, coreColor, pow(facing, 2.0) * along);
   gl_FragColor = vec4(color * body * diamonds * throttle * 1.5 * facing, 1.0);
 }
@@ -46,9 +47,9 @@ varying vec2 vUv;
 varying vec3 vNormalView;
 varying vec3 vViewPosition;
 void main() {
-  float fresnel = pow(1.0 - abs(dot(normalize(vNormalView), normalize(vViewPosition))), 2.4);
+  float fresnel = pow(max(1.0 - abs(dot(normalize(vNormalView), normalize(vViewPosition))), 0.0), 2.4);
   // 離型の膜に広がる、同心円の震え。
-  float ripple = pow(0.5 + 0.5 * sin(vUv.y * 90.0 + sin(vUv.x * 18.85) * 1.6 - time * 9.0), 6.0);
+  float ripple = pow(max(0.5 + 0.5 * sin(vUv.y * 90.0 + sin(vUv.x * 18.85) * 1.6 - time * 9.0), 0.0), 6.0);
   float sweep = smoothstep(0.08, 0.0, abs(fract(vUv.y * 2.0 - time * 0.6) - 0.5));
   vec3 color = vec3(0.25, 0.6, 1.0) * (fresnel * 1.4 + ripple * 0.2 + sweep * 0.25) + vec3(0.7, 0.9, 1.0) * hit * (0.12 + fresnel);
   gl_FragColor = vec4(color * strength, 1.0);
@@ -235,7 +236,7 @@ export class PlayerShip {
           varying float vAlpha;
           varying float vSide;
           // 縁へ向けて消し、ひもではなく淡い筋に見せる。
-          void main() { gl_FragColor = vec4(vec3(0.62, 0.74, 0.95) * vAlpha * 0.2 * pow(1.0 - abs(vSide), 1.6), 1.0); }
+          void main() { gl_FragColor = vec4(vec3(0.62, 0.74, 0.95) * vAlpha * 0.2 * pow(max(1.0 - abs(vSide), 0.0), 1.6), 1.0); }
         `,
         transparent: true,
         blending: THREE.AdditiveBlending,

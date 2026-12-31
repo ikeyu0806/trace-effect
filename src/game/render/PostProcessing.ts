@@ -107,6 +107,11 @@ export class PostProcessing {
       'gl_FragColor = mix( outputColor, texel, alpha );',
       'texel.rgb *= min( 1.0, 2.5 / max( v, 1e-4 ) ); gl_FragColor = mix( outputColor, texel, alpha );',
     );
+    // 壊れた値（NaN、無限大）が1画素でもbloomへ入ると、ぼかしで広がって画面の一部が黒く欠ける。入口で0にする。
+    highPass.fragmentShader = highPass.fragmentShader.replace(
+      'float v = luminance( texel.xyz );',
+      'uvec3 bits = floatBitsToUint( texel.rgb ) & 0x7f800000u; if ( any( equal( bits, uvec3( 0x7f800000u ) ) ) ) texel = vec4( 0.0 ); float v = luminance( texel.xyz );',
+    );
     highPass.needsUpdate = true;
     highPass.uniforms.smoothWidth.value = 0.35;
     this.composer.addPass(this.bloom);
