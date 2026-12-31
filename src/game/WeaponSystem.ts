@@ -371,13 +371,13 @@ export class WeaponSystem {
       if (hit) {
         const point = missile.object.position.clone();
         this.explosions.impact(point, flame, hit.velocity, 1.2);
-        this.explosions.burst(point, flame, 18, 9, 0.7, 0.4);
+        this.explosions.burst(point, flame, 6, 9, 0.5, 0.18);
         onHit(hit, missile.damage, point);
         this.removeAt(this.missiles, index, (item) => item.object.removeFromParent());
         continue;
       }
       if (missile.age > 3.6 || missile.object.position.z < GAME_CONFIG.spawnZ - 30) {
-        this.explosions.burst(missile.object.position, flame, 8, 5, 0.5, 0.3);
+        this.explosions.burst(missile.object.position, flame, 4, 5, 0.4, 0.18);
         this.removeAt(this.missiles, index, (item) => item.object.removeFromParent());
       }
     }

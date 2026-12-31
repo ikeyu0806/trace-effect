@@ -62,7 +62,11 @@ export class HazardField {
     const body = cloneWithMaterials(template);
     // 見た目の最も外側を当たり半径に合わせ、触れて見えたら当たるようにする。
     body.scale.setScalar(stats.radius / (this.templateRadius.get(template) ?? 1));
-    body.rotation.set(Math.random() * Math.PI * 2, Math.random() * Math.PI * 2, Math.random() * Math.PI * 2);
+    if (kind === 'halfMould') {
+      // 船の形が写った面を必ずプレイヤーへ向ける。傾きだけ乱数にし、面の中で回す。
+      const face = Math.random() < 0.5 ? 1 : -1;
+      body.rotation.set(face * Math.PI * 0.5 + (Math.random() - 0.5) * 1.1, Math.random() * Math.PI * 2, (Math.random() - 0.5) * 1.1, 'XZY');
+    } else body.rotation.set(Math.random() * Math.PI * 2, Math.random() * Math.PI * 2, Math.random() * Math.PI * 2);
     const object = new THREE.Group();
     object.add(body);
     object.position.copy(position);
@@ -98,6 +102,7 @@ export class HazardField {
       materials,
       pips,
     };
+    if (kind === 'halfMould') hazard.spin.set(0, Math.sign(hazard.spin.y || 1) * (0.4 + Math.random() * 0.5), 0);
     this.scene.add(object);
     this.hazards.push(hazard);
     this.refreshPips(hazard);

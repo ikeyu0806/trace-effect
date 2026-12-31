@@ -79,8 +79,11 @@ const STYLE_COLORS: Record<ExplosionStyle, { hot: THREE.Color; cool: THREE.Color
   ship: { hot: new THREE.Color(1.0, 0.9, 0.8), cool: new THREE.Color(0.65, 0.05, 0.12), spark: new THREE.Color(1.0, 0.5, 0.35), ring: new THREE.Color(1.0, 0.3, 0.3) },
 };
 
-const CHUNK_TRAIL = new THREE.Color(1.0, 0.5, 0.22);
-const CHUNK_TRAIL_END = new THREE.Color(0.3, 0.02, 0.02);
+/** 飛び散る粉の色。敵弾に見えないよう、光る橙の丸を残さず、冷えた灰として散らす。 */
+const ASH = new THREE.Color(0.34, 0.32, 0.36);
+const ASH_END = new THREE.Color(0.04, 0.04, 0.05);
+/** 光る粒と火花が消えるまでの上限（秒）。これより長く残ると、避ける物に見える。 */
+const HOT_LIFE = 0.32;
 
 /** 撃破1回で広がる熱の輪の数と、輪どうしの間隔（秒）。 */
 const ECHO_RINGS = 3;
@@ -142,19 +145,17 @@ export class Explosions {
     }
     const shardGeometry = new THREE.CylinderGeometry(0.5, 0.62, 0.22, 5, 1, false, 0, Math.PI * 1.2);
     const plateGeometry = new THREE.BoxGeometry(0.9, 0.08, 0.5);
-    const dropGeometry = new THREE.IcosahedronGeometry(0.4, 1);
     const clayMaterial = new THREE.MeshStandardMaterial({ color: 0x7a4a3a, roughness: 0.85, flatShading: true });
     const limeMaterial = new THREE.MeshStandardMaterial({ color: 0xd8d2c4, roughness: 0.9, flatShading: true });
     const ironMaterial = new THREE.MeshStandardMaterial({ color: 0x6c6470, roughness: 0.35, metalness: 0.8 });
-    const moltenMaterial = new THREE.MeshStandardMaterial({ color: 0x5a1204, emissive: 0xff5a14, emissiveIntensity: 1.6, roughness: 0.4 });
     const chunkLooks = [
       { style: 'mould', geometry: shardGeometry, material: clayMaterial },
-      { style: 'spill', geometry: dropGeometry, material: ironMaterial },
+      { style: 'spill', geometry: plateGeometry, material: ironMaterial },
       { style: 'miscast', geometry: plateGeometry, material: ironMaterial },
-      { style: 'crucible', geometry: dropGeometry, material: moltenMaterial },
+      { style: 'crucible', geometry: plateGeometry, material: ironMaterial },
       { style: 'mould', geometry: shardGeometry, material: limeMaterial },
-      { style: 'spill', geometry: dropGeometry, material: moltenMaterial },
-      { style: 'miscast', geometry: dropGeometry, material: moltenMaterial },
+      { style: 'spill', geometry: shardGeometry, material: ironMaterial },
+      { style: 'miscast', geometry: shardGeometry, material: ironMaterial },
       { style: 'crucible', geometry: shardGeometry, material: clayMaterial },
     ] as const;
     for (let index = 0; index < 112; index += 1) {
@@ -194,20 +195,20 @@ export class Explosions {
     for (let index = 0; index < sparkCount; index += 1) {
       const direction = this.scratch.randomDirection();
       const speed = 12 + Math.random() * 34 * Math.min(2, size);
-      this.sparks.spawn(position, direction.clone().multiplyScalar(speed).add(drift), colors.spark, 0.35 + Math.random() * 0.45);
+      this.sparks.spawn(position, direction.clone().multiplyScalar(speed).add(drift), colors.spark, HOT_LIFE * (0.5 + Math.random() * 0.5));
     }
-    const emberCount = Math.round(30 + size * 22);
-    for (let index = 0; index < emberCount; index += 1) {
+    const ashCount = Math.round(16 + size * 12);
+    for (let index = 0; index < ashCount; index += 1) {
       const direction = this.scratch.randomDirection();
       this.glow.spawn({
         position: position.clone().addScaledVector(direction, Math.random() * size * 0.6),
         velocity: direction.multiplyScalar(6 + Math.random() * 18).add(drift),
-        life: 0.35 + Math.random() * 0.65,
-        size: 0.1 + Math.random() * 0.18,
-        sizeEnd: 0.04,
-        color: colors.hot,
-        colorEnd: colors.cool,
-        drag: 1.6,
+        life: HOT_LIFE * (0.6 + Math.random() * 0.8),
+        size: 0.08 + Math.random() * 0.1,
+        sizeEnd: 0.02,
+        color: ASH,
+        colorEnd: ASH_END,
+        drag: 3,
       });
     }
     const smokeColor = style === 'mould' ? this.scratchColor.setRGB(0.16, 0.14, 0.12) : this.scratchColor.setRGB(0.09, 0.07, 0.07);
@@ -305,7 +306,7 @@ export class Explosions {
     chunk.velocity.randomDirection().multiplyScalar(6 + Math.random() * 14 * Math.min(2, size)).add(drift);
     chunk.spin.set(Math.random() * 8 - 4, Math.random() * 8 - 4, Math.random() * 8 - 4);
     chunk.age = 0;
-    chunk.life = 1.4 + Math.random() * 1.2;
+    chunk.life = 0.6 + Math.random() * 0.5;
     chunk.scale = (0.12 + Math.random() * 0.3) * Math.min(2.2, 0.6 + size * 0.4);
     chunk.mesh.scale.setScalar(chunk.scale);
   }
@@ -369,10 +370,6 @@ export class Explosions {
       chunk.mesh.rotation.z += chunk.spin.z * delta;
       const fade = 1 - Math.max(0, (chunk.age - chunk.life * 0.7) / (chunk.life * 0.3));
       chunk.mesh.scale.setScalar(chunk.scale * fade);
-      // 破片が飛ぶ間、焼けた尾を短く残す。
-      if (chunk.age < 0.6 && Math.random() < 0.5) {
-        this.glow.spawn({ position: chunk.mesh.position.clone(), velocity: new THREE.Vector3(), life: 0.25, size: chunk.scale * 0.9, sizeEnd: 0.02, color: CHUNK_TRAIL, colorEnd: CHUNK_TRAIL_END, drag: 0 });
-      }
     }
     for (const flash of this.flashes) {
       if (flash.age >= flash.life) {

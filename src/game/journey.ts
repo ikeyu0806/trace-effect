@@ -35,6 +35,7 @@ export interface JourneyLook {
   sceneryDensity: number;
   gasGiant: Vec3Key & { scale: number };
   icePlanet: Vec3Key & { scale: number };
+  /** 飛来物の通り道と重ねないよう、どの星域でも左上に置く。 */
   moon: Vec3Key;
 }
 
@@ -72,7 +73,7 @@ const STOPS: readonly JourneyStop[] = [
       sceneryDensity: 1,
       gasGiant: { x: -210, y: -95, z: -480, scale: 1.18 },
       icePlanet: { x: 420, y: -280, z: -780, scale: 0.82 },
-      moon: { x: -90, y: -28, z: -360 },
+      moon: { x: -118, y: 39, z: -350 },
     },
   },
   {
@@ -101,7 +102,7 @@ const STOPS: readonly JourneyStop[] = [
       sceneryDensity: 0.85,
       gasGiant: { x: -340, y: -160, z: -720, scale: 0.92 },
       icePlanet: { x: 210, y: -140, z: -430, scale: 1.2 },
-      moon: { x: 40, y: -10, z: -300 },
+      moon: { x: -98, y: 34, z: -290 },
     },
   },
   {
@@ -130,7 +131,7 @@ const STOPS: readonly JourneyStop[] = [
       sceneryDensity: 1.35,
       gasGiant: { x: -460, y: -210, z: -920, scale: 0.7 },
       icePlanet: { x: 380, y: -220, z: -820, scale: 0.78 },
-      moon: { x: -40, y: 8, z: -640 },
+      moon: { x: -206, y: 64, z: -620 },
     },
   },
   {
@@ -159,7 +160,7 @@ const STOPS: readonly JourneyStop[] = [
       sceneryDensity: 0.35,
       gasGiant: { x: -520, y: -240, z: -1100, scale: 0.48 },
       icePlanet: { x: 520, y: -260, z: -1080, scale: 0.5 },
-      moon: { x: 80, y: 30, z: -900 },
+      moon: { x: -292, y: 88, z: -880 },
     },
   },
   {
@@ -188,7 +189,7 @@ const STOPS: readonly JourneyStop[] = [
       sceneryDensity: 0.12,
       gasGiant: { x: -580, y: -280, z: -1280, scale: 0.32 },
       icePlanet: { x: 600, y: -300, z: -1240, scale: 0.34 },
-      moon: { x: 120, y: 50, z: -1100 },
+      moon: { x: -354, y: 106, z: -1070 },
     },
   },
 ];

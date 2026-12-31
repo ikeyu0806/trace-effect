@@ -64,6 +64,15 @@ const SHOWCASE_MIN_ASPECT = 1.35;
 // Star Fox / Ace Combatのように、やや高い位置から見下ろしてYとZを画面上で分ける。
 const CAMERA_HOME = new THREE.Vector3(0, 6.5, 13.2);
 const CAMERA_TARGET = new THREE.Vector3(0, -0.45, -14);
+/**
+ * 炉の星が見える向き（CAMERA_HOMEから、奥行き1あたりの横と縦）。
+ * 飛来物は画面中央の奥から来るので、重ならない右上へ外す。最接近のときだけ中央へ降りてくる。
+ */
+const STAR_BEARING = new THREE.Vector2(0.22, 0.115);
+/** 最接近で星が降りてくる場所。 */
+const STAR_ARRIVAL = new THREE.Vector3(0, 2.5, -16);
+/** クリア後に星が落ち着く場所。 */
+const STAR_AFTERGLOW = new THREE.Vector3(0, 17, -70);
 const DUST_COUNT = 900;
 const FLASH_HIT = new THREE.Color(1.0, 0.72, 0.42);
 const MAX_PIXEL_RATIO = 1.5;
@@ -102,6 +111,7 @@ export class TraceGame {
   private spawnTimer = 1.2;
   private crucibleTimer: number = GAME_CONFIG.crucibleInterval * 0.6;
   private itemTimer: number = GAME_CONFIG.firstItemDelay;
+  private resizePending = false;
   private hitStop = 0;
   private approachTime = 0;
   private endDelay = 0;
@@ -206,8 +216,15 @@ export class TraceGame {
       return sprite;
     };
     this.targetStar.add(glow(0xfff0d8, 6, 1.6), glow(0xffa64a, 2, 5), glow(0xff5a1e, 0.6, 14));
-    this.targetStar.position.set(0, 4.5, -140);
+    this.placeTargetStar(-140);
     this.scene.add(this.targetStar);
+  }
+
+  private placeTargetStar(z: number): void {
+    const distance = CAMERA_HOME.z - z;
+    // 縦長の画面では、右上のボタンに隠れないよう中央へ寄せる。
+    const side = Math.min(STAR_BEARING.x, this.camera.aspect * 0.2);
+    this.targetStar.position.set(side * distance, CAMERA_HOME.y + STAR_BEARING.y * distance, z);
   }
 
   private createReticle(): void {
@@ -289,7 +306,7 @@ export class TraceGame {
       // 射撃のSpaceでbuttonが反応しないよう、focusを残さない。
       if (this.state.phase === 'playing') this.ui.soundButton.blur();
     });
-    window.addEventListener('resize', this.resize);
+    window.addEventListener('resize', this.requestResize);
     window.addEventListener('pointermove', this.onPointerMove);
     window.addEventListener('pointerdown', this.onPointerDown, { capture: true });
     window.addEventListener('pointerup', this.onPointerUp);
@@ -360,7 +377,16 @@ export class TraceGame {
     this.spacePressed = false;
   }
 
+  /**
+   * 描画先の大きさを変えると描いた絵が消える。描いた後に変えると黒いコマが画面に出るため、
+   * 変更は予約だけして、次のコマを描く直前にまとめて行う。
+   */
+  private readonly requestResize = (): void => {
+    this.resizePending = true;
+  };
+
   private readonly resize = (): void => {
+    this.resizePending = false;
     const width = window.innerWidth;
     const height = window.innerHeight;
     this.camera.aspect = width / height;
@@ -391,7 +417,7 @@ export class TraceGame {
     if (next !== this.renderScale) {
       this.renderScale = next;
       this.scaleCooldown = 1.2;
-      this.resize();
+      this.requestResize();
     }
   }
 
@@ -437,7 +463,7 @@ export class TraceGame {
       this.world.ship.resetTrails();
     }
     this.explosions.clear();
-    this.targetStar.position.set(0, 4.5, -140);
+    this.placeTargetStar(-140);
     this.targetStar.scale.setScalar(1);
     this.ui.end.hidden = true;
     this.ui.pause.hidden = true;
@@ -753,8 +779,8 @@ export class TraceGame {
     this.approachTime += delta;
     const t = Math.min(1, this.approachTime / 3.6);
     const eased = 1 - Math.pow(1 - t, 3);
-    this.targetStar.position.z = THREE.MathUtils.lerp(-70, -16, eased);
-    this.targetStar.position.y = THREE.MathUtils.lerp(4.5, 2.5, eased);
+    this.placeTargetStar(-70);
+    this.targetStar.position.lerp(STAR_ARRIVAL, eased);
     this.targetStar.scale.setScalar(THREE.MathUtils.lerp(2.2, 7 + this.state.depth * 2, eased));
     this.renderer.toneMappingExposure = 1 + eased * (0.35 + this.state.depth * 0.08);
     world.ship.root.position.x = THREE.MathUtils.damp(world.ship.root.position.x, 0, 2, delta);
@@ -912,6 +938,8 @@ export class TraceGame {
   }
 
   private readonly animate = (): void => {
+    this.adaptResolution();
+    if (this.resizePending) this.resize();
     const rawDelta = Math.min(this.clock.getDelta(), 0.05);
     const elapsed = this.clock.elapsedTime;
     let delta = rawDelta;
@@ -958,8 +986,13 @@ export class TraceGame {
         world.ship.setShield(this.state.shield);
       }
       this.reticle.rotation.z = elapsed * 0.6;
-      this.targetStar.position.z = phase === 'approach' ? this.targetStar.position.z : THREE.MathUtils.lerp(-140, -70, flightIntensity(this.state.elapsed));
-      if (phase !== 'approach') {
+      if (phase === 'complete') {
+        // 仕上がった後は、結果の文字を読めるよう、見出しの上まで引かせる。
+        const settle = 1 - Math.exp(-3 * delta);
+        this.targetStar.position.lerp(STAR_AFTERGLOW, settle);
+        this.targetStar.scale.setScalar(THREE.MathUtils.lerp(this.targetStar.scale.x, 2, settle));
+      } else if (phase !== 'approach') {
+        this.placeTargetStar(THREE.MathUtils.lerp(-140, -70, flightIntensity(this.state.elapsed)));
         // 目的の星が脈打つ炉だと読めるよう、拍で膨らませる。
         const swell = 1 + this.groove.pulse * this.motionScale() * 0.45;
         this.targetStar.scale.setScalar(THREE.MathUtils.lerp(1, 2.2, flightIntensity(this.state.elapsed)) * swell);
@@ -978,6 +1011,5 @@ export class TraceGame {
     this.backdrop.update(elapsed, look, this.camera, this.groove.pulse * this.motionScale());
     this.updatePost(elapsed, rawDelta);
     this.post.render();
-    this.adaptResolution();
   };
 }
