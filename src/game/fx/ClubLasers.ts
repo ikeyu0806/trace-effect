@@ -5,22 +5,25 @@ import { BEAMS_PER_RIG, beamPose, LASER_RIGS } from '../clubLights';
 /** 飛来物の出現位置（z=-150）より奥に置き、飛来物やアイテムの手前へは光を重ねない。 */
 const RIG_DEPTH = -185;
 const BEAM_LENGTH = 260;
-const BEAM_WIDTH = 5;
+const BEAM_WIDTH = 9;
+/** つぼみの静けさに合わせて弱め、扇の開きも狭める。 */
+const GAIN = 0.07;
+const SWING = 0.3;
 
-/** 上の3基は下向き、地平の2基は上向き。baseは+Y軸からの回転角。 */
+/** 花びらのすき間から差す光。どれも上から水面へ降りる。baseは+Y軸からの回転角。 */
 const RIGS: readonly { x: number; y: number; base: number }[] = [
-  { x: -120, y: 74, base: Math.PI + 0.5 },
-  { x: -150, y: -70, base: -0.45 },
-  { x: 0, y: 84, base: Math.PI },
-  { x: 150, y: -70, base: 0.45 },
-  { x: 120, y: 74, base: Math.PI - 0.5 },
+  { x: -128, y: 92, base: Math.PI + 0.42 },
+  { x: -62, y: 98, base: Math.PI + 0.2 },
+  { x: 12, y: 102, base: Math.PI },
+  { x: 92, y: 98, base: Math.PI - 0.2 },
+  { x: 150, y: 92, base: Math.PI - 0.42 },
 ];
 
-/** 警告枠の赤と武器LASERのマゼンタを避けた寒色の組。8小節ごとに替える。 */
+/** 自機の真珠の艶に合わせた淡い組。8小節ごとに替える。 */
 const PALETTES: readonly (readonly [number, number])[] = [
-  [0x2f8bff, 0x18e0d0],
-  [0x7a4dff, 0x1fb6ff],
-  [0x1fe39a, 0x4a6bff],
+  [0xd8f4ff, 0xfff0d0],
+  [0xcfe0ff, 0xd8fff0],
+  [0xf0e4ff, 0xfff4d8],
 ];
 
 const VERTEX = /* glsl */ `
@@ -41,8 +44,8 @@ varying vec3 vColor;
 varying vec2 vScreen;
 void main() {
   float across = abs(vUv.x - 0.5) * 2.0;
-  float core = exp(-across * across * 90.0);
-  float haze = exp(-across * across * 9.0) * 0.2 * (1.0 - across);
+  float core = 0.35 * exp(-across * across * 30.0);
+  float haze = exp(-across * across * 9.0) * 0.5 * (1.0 - across);
   float along = smoothstep(0.0, 0.02, vUv.y) * pow(1.0 - vUv.y, 1.3);
   // 飛来物が現れて近づく画面中央は暗くし、照準と警告枠を読みやすく保つ。
   float clear = mix(0.3, 1.0, smoothstep(0.15, 0.75, length(vScreen * vec2(1.0, 0.9))));
@@ -89,9 +92,9 @@ export class ClubLasers {
         const index = rigIndex * BEAMS_PER_RIG + beam;
         // 視差軽減では拍ごとの動きをやめ、1/8の速さでゆっくり流す。
         const pose = motion < 1 ? beamPose((beat / 8) % 16, pulse * motion, rigIndex, beam) : beamPose(beat, pulse, rigIndex, beam);
-        this.rotation.setFromAxisAngle(this.axis, rig.base + pose.angle);
+        this.rotation.setFromAxisAngle(this.axis, rig.base + pose.angle * SWING);
         this.mesh.setMatrixAt(index, this.matrix.compose(this.position, this.rotation, this.scale));
-        this.mesh.setColorAt(index, this.color.setHex(palette[rigIndex % 2]).multiplyScalar(pose.gain * this.level * 1.7));
+        this.mesh.setColorAt(index, this.color.setHex(palette[rigIndex % 2]).multiplyScalar(pose.gain * this.level * 1.7 * GAIN));
       }
     });
     this.mesh.instanceMatrix.needsUpdate = true;

@@ -14,17 +14,36 @@ export interface ItemPickup {
 }
 
 const EMBLEM_SCALE = 1.7;
+/** 記号を包む露の玉。中は記号が読めるよう暗く沈め、縁だけに真珠の艶と効果の色を通す。 */
+const dewMaterial = (color: THREE.Color): THREE.ShaderMaterial =>
+  new THREE.ShaderMaterial({
+    uniforms: { tint: { value: color } },
+    vertexShader: 'varying vec2 vPlace; void main() { vPlace = position.xy / 2.1; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+    fragmentShader: /* glsl */ `
+      uniform vec3 tint;
+      varying vec2 vPlace;
+      void main() {
+        float r = length(vPlace);
+        float rim = smoothstep(0.62, 0.97, r);
+        vec3 film = 0.6 + 0.4 * cos(6.28318 * (r * 1.4 + vPlace.y * 0.5 + vec3(0.0, 0.33, 0.62)));
+        float shine = smoothstep(0.22, 0.0, length((vPlace - vec2(-0.48, 0.56)) * vec2(1.0, 1.5)));
+        vec3 color = mix(vec3(0.004, 0.02, 0.05), mix(film, tint, 0.55) * 1.15, rim * rim) + vec3(0.9) * shine;
+        gl_FragColor = vec4(color, max(mix(0.70, 0.95, rim), shine) * smoothstep(1.0, 0.965, r));
+      }`,
+    transparent: true,
+    depthWrite: false,
+  });
 
 /**
  * 単体で流れてくる取得アイテム。効果を記号の形で示すemblemを正面に向け、
- * 回る光のringと名前タグで、鋳型や鋳損じの船と一目で区別できるようにする。
+ * 露の玉と、回る雫と、名前タグで、莢や巻いた芽と一目で区別できるようにする。
  */
 export class ItemField {
   readonly items: ItemPickup[] = [];
   private readonly projected = new THREE.Vector3();
   private readonly projectedEdge = new THREE.Vector3();
-  private readonly ringGeometry = new THREE.RingGeometry(1.55, 1.68, 6, 1);
-  private readonly tickGeometry = new THREE.RingGeometry(1.8, 2.0, 24, 1, 0, Math.PI * 0.32);
+  private readonly beadGeometry = new THREE.SphereGeometry(0.17, 12, 8);
+  private readonly backingGeometry = new THREE.CircleGeometry(2.1, 40);
 
   constructor(
     private readonly templates: Record<ItemKind, THREE.Object3D>,
@@ -48,9 +67,8 @@ export class ItemField {
         material.emissive.copy(color);
         material.emissiveIntensity = 0.25;
       } else if (/frame/i.test(material.name)) {
-        // 記号との明暗差を保つため、台座は暗く沈める。
-        material.color.multiplyScalar(0.35);
-        material.envMapIntensity = 0.25;
+        // 六角の台座は計器に見えるので使わず、露の玉で包む。
+        child.visible = false;
       }
     });
 
@@ -62,21 +80,22 @@ export class ItemField {
       side: THREE.DoubleSide,
     });
     const ring = new THREE.Group();
-    const hex = new THREE.Mesh(this.ringGeometry, ringMaterial);
-    hex.rotation.z = Math.PI / 6;
-    ring.add(hex);
     for (let index = 0; index < 3; index += 1) {
-      const tick = new THREE.Mesh(this.tickGeometry, ringMaterial);
-      tick.rotation.z = (index / 3) * Math.PI * 2;
-      ring.add(tick);
+      const bead = new THREE.Mesh(this.beadGeometry, ringMaterial);
+      const angle = (index / 3) * Math.PI * 2;
+      bead.position.set(Math.cos(angle) * 2.35, Math.sin(angle) * 2.35, 0);
+      ring.add(bead);
     }
 
     const halo = new THREE.Sprite(
       new THREE.SpriteMaterial({ map: GLOW_TEXTURE(), color, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true, opacity: 0.22 }),
     );
     halo.scale.setScalar(5);
+    const backing = new THREE.Mesh(this.backingGeometry, dewMaterial(color));
+    backing.position.z = -0.45;
+    backing.renderOrder = -1;
     const object = new THREE.Group();
-    object.add(halo, emblem, ring);
+    object.add(backing, halo, emblem, ring);
     object.position.copy(position);
     object.scale.setScalar(0.3);
     this.scene.add(object);

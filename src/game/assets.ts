@@ -1,23 +1,15 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
+import { HAZARD_SHAPES } from './hazardShapes';
 import { ITEM_KINDS, type HazardKind, type ItemKind } from './config';
 
 export interface GameAssets {
   ship: THREE.Object3D;
-  hazards: Record<HazardKind, THREE.Object3D[]>;
+  hazards: Record<HazardKind, THREE.Object3D>;
   itemEmblems: Record<ItemKind, THREE.Object3D>;
-  missile: THREE.Object3D;
+  dewdrop: THREE.Object3D;
 }
-
-/** 飛来物の種類ごとのmodel（blender-works foundry_remnants）。 */
-const HAZARD_NODES: Record<HazardKind, readonly string[]> = {
-  spill: ['SpillCrown', 'SpillStrand'],
-  halfMould: ['HalfUpper', 'HalfLower'],
-  closedMould: ['MouldTight', 'MouldSlipped'],
-  crucible: ['Crucible'],
-  miscast: ['ShortPour', 'FusedPair', 'UncutTree'],
-};
 
 /** アイテム種別ごとのemblem model（blender-works trace_pickups）。 */
 const EMBLEM_NODES: Record<ItemKind, string> = {
@@ -88,9 +80,9 @@ function prepareMaterials(root: THREE.Object3D, environmentIntensity: number): v
 export async function loadGameAssets(onProgress: (ratio: number) => void): Promise<GameAssets> {
   const loader = new GLTFLoader();
   loader.setMeshoptDecoder(MeshoptDecoder);
-  const files = ['one_pour_ship', 'foundry_remnants', 'trace_pickups'] as const;
+  const files = ['last_seed_ship', 'trace_pickups'] as const;
   let loaded = 0;
-  const [shipGltf, remnantGltf, pickupGltf] = await Promise.all(
+  const [shipGltf, pickupGltf] = await Promise.all(
     files.map(async (file) => {
       const gltf = await loader.loadAsync(`/models/${file}.glb`);
       loaded += 1;
@@ -101,17 +93,14 @@ export async function loadGameAssets(onProgress: (ratio: number) => void): Promi
 
   const ship = shipGltf.scene;
   prepareMaterials(ship, 1.1);
-  prepareMaterials(remnantGltf.scene, 1);
   prepareMaterials(pickupGltf.scene, 1);
 
-  const hazards = Object.fromEntries(
-    Object.entries(HAZARD_NODES).map(([kind, nodes]) => [kind, nodes.map((node) => centeredTemplate(requireNode(remnantGltf.scene, `Foundry.${node}`)))]),
-  ) as Record<HazardKind, THREE.Object3D[]>;
+  const hazards = Object.fromEntries(Object.entries(HAZARD_SHAPES).map(([kind, build]) => [kind, centeredTemplate(build())])) as Record<HazardKind, THREE.Object3D>;
   const itemEmblems = Object.fromEntries(
     ITEM_KINDS.map((kind) => [kind, detachTemplate(requireNode(pickupGltf.scene, `Pickups.${EMBLEM_NODES[kind]}`))]),
   ) as Record<ItemKind, THREE.Object3D>;
-  const missile = detachTemplate(requireNode(ship, 'OnePour.Bead'));
-  return { ship, hazards, itemEmblems, missile };
+  const dewdrop = detachTemplate(requireNode(ship, 'LastSeed.Dewdrop'));
+  return { ship, hazards, itemEmblems, dewdrop };
 }
 
 /** templateを複製し、点滅などで個別に変えるためMaterialも複製する。 */
@@ -119,7 +108,8 @@ export function cloneWithMaterials(template: THREE.Object3D): THREE.Object3D {
   const clone = template.clone(true);
   clone.traverse((child) => {
     if (child instanceof THREE.Mesh) {
-      child.material = Array.isArray(child.material) ? child.material.map((material) => material.clone()) : child.material.clone();
+      const copy = (material: THREE.Material) => Object.assign(material.clone(), { onBeforeCompile: material.onBeforeCompile, customProgramCacheKey: material.customProgramCacheKey });
+      child.material = Array.isArray(child.material) ? child.material.map(copy) : copy(child.material);
     }
   });
   return clone;

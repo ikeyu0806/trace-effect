@@ -6,12 +6,12 @@ export interface HullUniforms {
   lineColor: { value: THREE.Color };
   /** 撃った瞬間に1になり、すぐ0へ戻る。線と船首が光る。 */
   shot: { value: number };
-  /** 被弾で戻った熱。1で赤く焼け、0で冷える。 */
+  /** 被弾で始まった芽吹きの熱。1で紅く透け、0で眠りに戻る。 */
   heat: { value: number };
 }
 
 /**
- * 柔らかい面光源だけの小さな部屋。暗い宇宙だけを映すと銀白の船体が沈むので、
+ * 柔らかい面光源だけの小さな部屋。景色だけを映すと銀白の船体が沈むので、
  * 船体にはこの部屋を映して面の丸みを読ませる。
  */
 function createStudioEnvironment(renderer: THREE.WebGLRenderer): THREE.Texture {
@@ -98,7 +98,7 @@ float filmAmount = FILM_BASE + FILM_EDGE * pow(1.0 - hullFacing, 1.6);
 outgoingLight *= HULL_EXPOSURE;
 float hullPeak = max(outgoingLight.r, max(outgoingLight.g, outgoingLight.b));
 outgoingLight /= 1.0 + max(hullPeak - 0.44, 0.0) / 0.70;
-// 橙や紫の星域でも銀に見えるよう、環境の色かぶりを半分だけ抜く。
+// 翡翠色や桃色の区間でも銀に見えるよう、環境の色かぶりを半分だけ抜く。
 outgoingLight = mix(outgoingLight, vec3(dot(outgoingLight, vec3(0.30, 0.55, 0.15))) * vec3(0.97, 1.0, 1.05), 0.5);
 outgoingLight *= mix(vec3(1.0), film, filmAmount);
 
@@ -127,9 +127,9 @@ vec3 lineLight = lineColor * (0.55 + 0.45 * along + shot * 1.8);
 outgoingLight = mix(outgoingLight, lineLight, line * (0.75 + 0.25 * along));
 outgoingLight = mix(outgoingLight, lineColor * (0.5 + shot * 1.5), bow * 0.8);
 
-// 当たると熱が戻り、船尾の側から焼けた色になる。
+// 当たると芽吹きの熱が起き、船尾の側から紅く透ける。
 float glow = heat * (0.45 + 0.55 * smoothstep(8.0, -5.0, forward)) * (0.55 + 0.45 * hullFacing);
-outgoingLight = mix(outgoingLight, vec3(1.15, 0.20, 0.03), glow * 0.85);
+outgoingLight = mix(outgoingLight, vec3(1.15, 0.16, 0.20), glow * 0.85);
 #include <opaque_fragment>
 `;
 

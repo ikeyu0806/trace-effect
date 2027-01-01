@@ -1,8 +1,9 @@
 import * as THREE from 'three';
 import { NOISE_GLSL } from '../render/glsl';
+import type { HazardKind } from '../config';
 import { ParticleSystem, SparkSystem } from './Particles';
 
-export type ExplosionStyle = 'spill' | 'mould' | 'miscast' | 'crucible' | 'ship';
+export type ExplosionStyle = HazardKind | 'ship';
 
 const BILLBOARD_VERTEX = /* glsl */ `
 varying vec2 vUv;
@@ -71,25 +72,26 @@ interface FlashLight {
 }
 
 const STYLE_COLORS: Record<ExplosionStyle, { hot: THREE.Color; cool: THREE.Color; spark: THREE.Color; ring: THREE.Color }> = {
-  // 割れた隙間から、閉じ込められていた炉の熱が戻る。冷えた鉄は赤く、型は白い塗型の粉、るつぼは湯の金色。
-  spill: { hot: new THREE.Color(1.0, 0.74, 0.5), cool: new THREE.Color(0.32, 0.06, 0.16), spark: new THREE.Color(1.0, 0.6, 0.32), ring: new THREE.Color(0.75, 0.42, 0.62) },
-  mould: { hot: new THREE.Color(0.8, 0.52, 0.34), cool: new THREE.Color(0.42, 0.12, 0.05), spark: new THREE.Color(1.0, 0.82, 0.62), ring: new THREE.Color(0.85, 0.62, 0.45) },
-  miscast: { hot: new THREE.Color(1.0, 0.62, 0.3), cool: new THREE.Color(0.4, 0.05, 0.04), spark: new THREE.Color(1.0, 0.5, 0.2), ring: new THREE.Color(1.0, 0.45, 0.2) },
-  crucible: { hot: new THREE.Color(0.95, 0.68, 0.26), cool: new THREE.Color(0.7, 0.16, 0.02), spark: new THREE.Color(1.0, 0.72, 0.22), ring: new THREE.Color(1.0, 0.62, 0.16) },
+  // 割れた莢から、しまわれていた日の光と花粉が広がる。種類の差は差し色だけにする。
+  fluff: { hot: new THREE.Color(0xfff0d0), cool: new THREE.Color(0x7a3a80), spark: new THREE.Color(0xffe8b8), ring: new THREE.Color(0xe8f0ff) },
+  husk: { hot: new THREE.Color(0xfff0c8), cool: new THREE.Color(0x8a3a78), spark: new THREE.Color(0xffe09a), ring: new THREE.Color(0xf4ffe4) },
+  pod: { hot: new THREE.Color(0xfff2d0), cool: new THREE.Color(0x8a3a78), spark: new THREE.Color(0xffe09a), ring: new THREE.Color(0xf0fff0) },
+  sprout: { hot: new THREE.Color(0xe8ffe0), cool: new THREE.Color(0x5a4aa0), spark: new THREE.Color(0xd8ffc8), ring: new THREE.Color(0xd0ffe8) },
+  nectar: { hot: new THREE.Color(0xffd070), cool: new THREE.Color(0xb04a20), spark: new THREE.Color(0xffc040), ring: new THREE.Color(0xffe0a0) },
   ship: { hot: new THREE.Color(1.0, 0.9, 0.8), cool: new THREE.Color(0.65, 0.05, 0.12), spark: new THREE.Color(1.0, 0.5, 0.35), ring: new THREE.Color(1.0, 0.3, 0.3) },
 };
 
-/** 飛び散る粉の色。敵弾に見えないよう、光る橙の丸を残さず、冷えた灰として散らす。 */
-const ASH = new THREE.Color(0.34, 0.32, 0.36);
-const ASH_END = new THREE.Color(0.04, 0.04, 0.05);
+/** 飛び散る花粉の色。敵弾に見えないよう、光る丸を残さず、すぐ沈む淡い粉にする。 */
+const POLLEN = new THREE.Color(0.42, 0.4, 0.3);
+const POLLEN_END = new THREE.Color(0.04, 0.05, 0.05);
 /** 光る粒と火花が消えるまでの上限（秒）。これより長く残ると、避ける物に見える。 */
 const HOT_LIFE = 0.32;
 
-/** 撃破1回で広がる熱の輪の数と、輪どうしの間隔（秒）。 */
+/** 撃破1回で広がる光の輪の数と、輪どうしの間隔（秒）。 */
 const ECHO_RINGS = 3;
 const ECHO_GAP = 0.09;
 
-/** 火球、熱の輪、火花、残り火、煙、破片、閃光をまとめて管理する。 */
+/** 光の玉、光の輪、火花、花粉、靄、破片、閃光をまとめて管理する。 */
 export class Explosions {
   readonly group = new THREE.Group();
   readonly glow = new ParticleSystem(5000, 'glow');
@@ -143,22 +145,26 @@ export class Explosions {
       this.group.add(ring);
       this.shockwaves.push({ mesh: ring, age: 1, life: 1, startScale: 1, endScale: 1, velocity: new THREE.Vector3() });
     }
-    const shardGeometry = new THREE.CylinderGeometry(0.5, 0.62, 0.22, 5, 1, false, 0, Math.PI * 1.2);
-    const plateGeometry = new THREE.BoxGeometry(0.9, 0.08, 0.5);
-    const clayMaterial = new THREE.MeshStandardMaterial({ color: 0x7a4a3a, roughness: 0.85, flatShading: true });
-    const limeMaterial = new THREE.MeshStandardMaterial({ color: 0xd8d2c4, roughness: 0.9, flatShading: true });
-    const ironMaterial = new THREE.MeshStandardMaterial({ color: 0x6c6470, roughness: 0.35, metalness: 0.8 });
+    // 反った莢のかけらと、細い筋。
+    const shardGeometry = new THREE.CylinderGeometry(0.5, 0.34, 1.0, 7, 2, true, 0, Math.PI * 0.75);
+    const fiberGeometry = new THREE.ConeGeometry(0.09, 1.3, 4);
+    const shell = new THREE.MeshStandardMaterial({ color: 0x4a1450, roughness: 0.45, side: THREE.DoubleSide });
+    const lining = new THREE.MeshStandardMaterial({ color: 0xffe2a8, roughness: 0.6, side: THREE.DoubleSide });
+    const honey = new THREE.MeshStandardMaterial({ color: 0xffa838, roughness: 0.2, side: THREE.DoubleSide });
+    const pearl = new THREE.MeshStandardMaterial({ color: 0xdfe8f2, roughness: 0.25, metalness: 0.4, side: THREE.DoubleSide });
     const chunkLooks = [
-      { style: 'mould', geometry: shardGeometry, material: clayMaterial },
-      { style: 'spill', geometry: plateGeometry, material: ironMaterial },
-      { style: 'miscast', geometry: plateGeometry, material: ironMaterial },
-      { style: 'crucible', geometry: plateGeometry, material: ironMaterial },
-      { style: 'mould', geometry: shardGeometry, material: limeMaterial },
-      { style: 'spill', geometry: shardGeometry, material: ironMaterial },
-      { style: 'miscast', geometry: shardGeometry, material: ironMaterial },
-      { style: 'crucible', geometry: shardGeometry, material: clayMaterial },
+      { style: 'pod', geometry: shardGeometry, material: shell },
+      { style: 'husk', geometry: shardGeometry, material: shell },
+      { style: 'fluff', geometry: fiberGeometry, material: lining },
+      { style: 'sprout', geometry: shardGeometry, material: shell },
+      { style: 'nectar', geometry: shardGeometry, material: honey },
+      { style: 'ship', geometry: shardGeometry, material: pearl },
+      { style: 'pod', geometry: fiberGeometry, material: lining },
+      { style: 'husk', geometry: fiberGeometry, material: lining },
+      { style: 'sprout', geometry: fiberGeometry, material: lining },
+      { style: 'nectar', geometry: shardGeometry, material: shell },
     ] as const;
-    for (let index = 0; index < 112; index += 1) {
+    for (let index = 0; index < 120; index += 1) {
       const look = chunkLooks[index % chunkLooks.length];
       const mesh = new THREE.Mesh<THREE.BufferGeometry, THREE.Material>(look.geometry, look.material);
       mesh.visible = false;
@@ -167,7 +173,7 @@ export class Explosions {
       this.chunks.push({ mesh, velocity: new THREE.Vector3(), spin: new THREE.Vector3(), age: 1, life: 1, scale: 1 });
     }
     for (let index = 0; index < 4; index += 1) {
-      const light = new THREE.PointLight(0xffaa66, 0, 40, 1.6);
+      const light = new THREE.PointLight(0xfff0d0, 0, 40, 1.6);
       this.group.add(light);
       this.flashes.push({ light, age: 1, life: 1, peak: 0 });
     }
@@ -197,8 +203,8 @@ export class Explosions {
       const speed = 12 + Math.random() * 34 * Math.min(2, size);
       this.sparks.spawn(position, direction.clone().multiplyScalar(speed).add(drift), colors.spark, HOT_LIFE * (0.5 + Math.random() * 0.5));
     }
-    const ashCount = Math.round(16 + size * 12);
-    for (let index = 0; index < ashCount; index += 1) {
+    const pollenCount = Math.round(16 + size * 12);
+    for (let index = 0; index < pollenCount; index += 1) {
       const direction = this.scratch.randomDirection();
       this.glow.spawn({
         position: position.clone().addScaledVector(direction, Math.random() * size * 0.6),
@@ -206,12 +212,12 @@ export class Explosions {
         life: HOT_LIFE * (0.6 + Math.random() * 0.8),
         size: 0.08 + Math.random() * 0.1,
         sizeEnd: 0.02,
-        color: ASH,
-        colorEnd: ASH_END,
+        color: POLLEN,
+        colorEnd: POLLEN_END,
         drag: 3,
       });
     }
-    const smokeColor = style === 'mould' ? this.scratchColor.setRGB(0.16, 0.14, 0.12) : this.scratchColor.setRGB(0.09, 0.07, 0.07);
+    const hazeColor = this.scratchColor.setHex(0x6f8fa0);
     for (let index = 0; index < 10 + size * 6; index += 1) {
       const direction = this.scratch.randomDirection();
       this.smoke.spawn({
@@ -220,8 +226,8 @@ export class Explosions {
         life: 1.4 + Math.random() * 1.2,
         size: size * 1.4,
         sizeEnd: size * 4.5,
-        color: smokeColor,
-        alpha: 0.55,
+        color: hazeColor,
+        alpha: 0.3,
         drag: 0.8,
       });
     }
@@ -291,11 +297,10 @@ export class Explosions {
   }
 
   private spawnChunk(position: THREE.Vector3, size: number, style: ExplosionStyle, drift: THREE.Vector3): void {
-    const wanted = style === 'ship' ? 'miscast' : style;
     let chunk = this.chunks[this.chunkCursor];
     for (let attempt = 0; attempt < this.chunks.length; attempt += 1) {
       const candidate = this.chunks[(this.chunkCursor + attempt) % this.chunks.length];
-      if (candidate.mesh.userData.style === wanted) {
+      if (candidate.mesh.userData.style === style) {
         chunk = candidate;
         this.chunkCursor = (this.chunkCursor + attempt + 1) % this.chunks.length;
         break;

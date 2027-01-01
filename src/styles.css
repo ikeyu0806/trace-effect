@@ -9,12 +9,18 @@
   :root {
     color-scheme: dark;
     font-family: Inter, ui-sans-serif, system-ui, sans-serif;
-    color: #e8f5ff;
-    background: #02050d;
+    color: var(--ink);
+    background: #0a2c3c;
     font-synthesis: none;
-    --cyan: #7ee8ff;
-    --muted: #8ba2b8;
-    --line: rgb(126 232 255 / 32%);
+    --ink: #fbfffd;
+    --accent: #fff2c8;
+    --muted: #d3e8ec;
+    --line: rgb(232 250 255 / 42%);
+    --glass: rgb(12 48 66 / 52%);
+    --shade: rgb(7 34 52 / 74%);
+    --serif: 'Hiragino Mincho ProN', 'Yu Mincho', 'Noto Serif JP', serif;
+    /* 明るい花びらの上でも読めるよう、文字の後ろへ水の色の影を敷く。 */
+    --veil: 0 0 .5rem rgb(6 32 50 / 88%), 0 0 1.4rem rgb(6 32 50 / 62%);
   }
 
   html, body, #app { inline-size: 100%; block-size: 100%; overflow: hidden; }
@@ -27,17 +33,16 @@
     padding: .8rem 1.7rem;
     border: 1px solid var(--line);
     border-radius: 999px;
-    color: #eaffff;
-    background: rgb(8 30 48 / 72%);
-    box-shadow: inset 0 0 1rem rgb(74 209 255 / 8%), 0 0 1.6rem rgb(55 198 255 / 8%);
+    color: var(--ink);
+    background: var(--glass);
     letter-spacing: .14em;
     cursor: pointer;
     transition: transform 160ms ease, background-color 160ms ease, border-color 160ms ease;
   }
 
-  button:hover { transform: translateY(-2px); border-color: rgb(126 232 255 / 72%); background: rgb(13 47 73 / 85%); }
-  button:focus-visible { outline: 2px solid var(--cyan); outline-offset: 4px; }
-  kbd { padding: .18em .45em; border: 1px solid rgb(170 223 241 / 25%); border-radius: .25rem; color: #cbefff; background: rgb(8 22 37 / 70%); font: inherit; }
+  button:hover { transform: translateY(-2px); border-color: rgb(255 246 214 / 84%); background: rgb(18 68 90 / 72%); }
+  button:focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; }
+  kbd { padding: .18em .45em; border: 1px solid var(--line); border-radius: .25rem; color: var(--ink); background: var(--glass); font: inherit; }
 }
 
 @layer components {
@@ -49,23 +54,23 @@
     place-content: center;
     padding: 2rem;
     text-align: center;
-    background: radial-gradient(circle at 50% 42%, rgb(10 34 58 / 38%), rgb(2 5 13 / 86%) 72%);
+    background: radial-gradient(circle at 50% 46%, transparent, var(--shade));
   }
 
-  .loading { letter-spacing: .08em; background: radial-gradient(circle at 50% 45%, #0a1c35, #030711 58%); }
-  .intro { place-content: end center; padding-block-end: clamp(3rem, 9dvb, 7rem); background: linear-gradient(to top, rgb(2 5 13 / 88%), transparent 62%); }
-  .intro-copy { display: grid; justify-items: center; gap: 1.2rem; }
+  .loading { letter-spacing: .08em; background: radial-gradient(circle at 50% 45%, #1d5866, #0a2c3c 62%); }
+  .intro { place-content: end center; padding-block-end: clamp(3rem, 9dvb, 7rem); background: linear-gradient(to top, var(--shade) 30%, transparent 78%); }
+  .intro-copy { text-shadow: var(--veil); display: grid; justify-items: center; gap: 1.2rem; }
 
-  .eyebrow { color: var(--cyan); font-size: clamp(.72rem, .66rem + .22vi, .88rem); font-weight: 650; letter-spacing: .34em; }
-  h1 { font-size: clamp(2.5rem, 1.3rem + 4.6vi, 6.2rem); font-weight: 300; line-height: .98; letter-spacing: -.055em; text-wrap: balance; text-shadow: 0 0 3rem rgb(73 204 255 / 22%); }
-  .game-title { color: var(--cyan); font-size: clamp(1rem, .8rem + .8vi, 1.5rem); font-weight: 650; letter-spacing: .38em; }
-  h2 { margin-block: .45rem 1rem; font-size: clamp(2rem, 1.5rem + 2vi, 4rem); font-weight: 300; letter-spacing: -.04em; }
+  .eyebrow { color: var(--accent); font-size: clamp(.72rem, .66rem + .22vi, .88rem); font-weight: 650; letter-spacing: .34em; }
+  h1 { font-size: clamp(2.5rem, 1.3rem + 4.6vi, 6.2rem); font-weight: 300; line-height: .98; letter-spacing: -.055em; text-wrap: balance; }
+  .game-title { color: var(--accent); font-family: var(--serif); font-size: clamp(1.1rem, .9rem + .9vi, 1.7rem); font-weight: 400; letter-spacing: .38em; }
+  h2 { font-family: var(--serif); margin-block: .45rem 1rem; font-size: clamp(2rem, 1.5rem + 2vi, 4rem); font-weight: 300; letter-spacing: .06em; }
 
   .loading-copy { display: grid; justify-items: center; gap: 1rem; }
-  .loading-bar { inline-size: min(14rem, 60vi); block-size: 1px; background: rgb(126 232 255 / 16%); }
-  .loading-bar i { display: block; inline-size: calc(var(--loaded, 0) * 100%); block-size: 100%; background: var(--cyan); box-shadow: 0 0 .8rem var(--cyan); transition: inline-size 200ms ease; }
+  .loading-bar { inline-size: min(14rem, 60vi); block-size: 1px; background: rgb(232 250 255 / 24%); }
+  .loading-bar i { display: block; inline-size: calc(var(--loaded, 0) * 100%); block-size: 100%; background: var(--accent); box-shadow: 0 0 .8rem var(--accent); transition: inline-size 200ms ease; }
 
-  .legend { display: flex; flex-wrap: wrap; justify-content: center; gap: .45rem .9rem; max-inline-size: 38rem; padding: 0; margin: 0; list-style: none; color: #a9bed0; font-size: .64rem; letter-spacing: .14em; }
+  .legend { display: flex; flex-wrap: wrap; justify-content: center; gap: .45rem .9rem; max-inline-size: 38rem; padding: 0; margin: 0; list-style: none; color: var(--ink); font-size: .64rem; letter-spacing: .14em; }
   .legend li { display: flex; align-items: center; gap: .4rem; }
   .legend b {
     display: grid;
@@ -75,12 +80,13 @@
     border: 1px solid var(--item-color);
     border-radius: .3rem;
     color: var(--item-color);
-    background: color-mix(in srgb, var(--item-color) 16%, rgb(2 5 13 / 80%));
+    background: color-mix(in srgb, var(--item-color) 16%, rgb(4 24 40 / 82%));
     box-shadow: 0 0 .8rem color-mix(in srgb, var(--item-color) 55%, transparent);
   }
   .legend svg { inline-size: 1.1rem; block-size: 1.1rem; fill: currentColor; filter: drop-shadow(0 0 .25rem var(--item-color)); }
-  .intro-premise { color: #f3e6d6; font-size: clamp(.86rem, .8rem + .3vi, 1.05rem); line-height: 1.9; letter-spacing: .12em; }
-  .end-note { color: #f3e6d6; font-size: .9rem; letter-spacing: .1em; }
+  .intro-note { text-wrap: balance; word-break: auto-phrase; }
+  .intro-premise { text-wrap: balance; word-break: auto-phrase; color: var(--ink); font-family: var(--serif); font-size: clamp(.86rem, .8rem + .3vi, 1.05rem); line-height: 1.9; letter-spacing: .12em; }
+  .end-note { text-wrap: balance; word-break: auto-phrase; color: var(--ink); font-family: var(--serif); font-size: 1rem; letter-spacing: .1em; }
   .intro-note { color: var(--muted); font-size: .66rem; letter-spacing: .1em; }
   .threat-markers { position: fixed; inset: 0; z-index: 1; pointer-events: none; overflow: hidden; }
   .threat-marker {
@@ -112,7 +118,7 @@
     border: 1px solid var(--item-color);
     border-radius: 999px;
     color: #fff;
-    background: color-mix(in srgb, var(--item-color) 30%, rgb(2 5 13 / 70%));
+    background: color-mix(in srgb, var(--item-color) 30%, rgb(4 24 40 / 76%));
     box-shadow: 0 0 .7rem color-mix(in srgb, var(--item-color) 60%, transparent);
     font-size: .6rem;
     font-weight: 700;
@@ -121,17 +127,17 @@
     will-change: transform;
   }
 
-  .hud { position: fixed; inset: 0; z-index: 2; pointer-events: none; font-variant-numeric: tabular-nums; }
+  .hud { text-shadow: var(--veil); position: fixed; inset: 0; z-index: 2; pointer-events: none; font-variant-numeric: tabular-nums; }
   .hud-status { position: absolute; inset-block-start: clamp(1.3rem, 3dvb, 2.2rem); inset-inline-start: clamp(1.3rem, 3vi, 2.8rem); display: grid; gap: .6rem; }
   .hud-row { display: flex; align-items: center; gap: .5rem; color: var(--muted); font-size: .6rem; letter-spacing: .2em; }
   .lives { display: flex; gap: .5rem; }
   .life {
     inline-size: 1.125rem;
     block-size: 1.75rem;
-    background: linear-gradient(to bottom, #fff, #a9bbd0);
+    background: linear-gradient(to bottom, #fff, #dbe8f4);
     /* 上から見た自機の影。実寸で尾がかすれないよう、二枚の尾羽を少し太らせる。まっすぐな隙間は操縦席、尾の間は流れる光。 */
     mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 18 28'%3E%3Cpath d='M9.1 0.5L11.5 7.5L6.5 7.5L8.9 0.5L9.0 0.5ZM12.0 8.9L12.6 11.0L13.1 13.4L13.4 15.1L13.4 16.4L13.4 17.8L13.0 21.2L13.0 22.5L13.1 23.5L13.6 24.7L15.0 26.9L15.2 27.4L15.2 27.5L15.0 27.5L14.5 27.2L12.9 25.7L12.0 24.6L11.5 23.6L11.0 22.6L9.8 18.7L9.4 18.2L9.0 18.0L8.5 18.2L8.2 18.8L7.0 22.5L6.6 23.6L6.0 24.5L5.1 25.7L3.5 27.2L3.0 27.5L2.9 27.5L2.8 27.4L3.0 26.9L4.4 24.7L4.9 23.5L5.0 22.5L5.0 21.2L4.6 17.8L4.6 16.3L4.6 15.0L4.9 13.4L5.5 10.8L6.0 8.9Z'/%3E%3Cpath opacity='.7' d='M9 20L9.5 21.2L11 24.3L12.1 26.8L5.9 26.8L7 24.3L8.5 21.2Z'/%3E%3C/svg%3E") center / contain no-repeat;
-    filter: drop-shadow(0 0 .35rem rgb(170 205 255 / 70%));
+    filter: drop-shadow(0 0 1px rgb(6 32 50)) drop-shadow(0 0 .3rem rgb(6 32 50 / 90%));
     transition: opacity 220ms ease, transform 220ms ease;
   }
   .life.is-lost { opacity: .14; transform: scale(.7); filter: none; }
@@ -141,8 +147,8 @@
   .nova i.is-empty { opacity: .16; box-shadow: none; }
 
   .hud-score { position: absolute; inset-block-start: clamp(1rem, 2.6dvb, 1.9rem); inset-inline: 0; display: grid; justify-items: center; gap: .2rem; }
-  .score { color: #f2fbff; font-size: clamp(1.3rem, 1rem + 1.1vi, 2rem); font-weight: 300; letter-spacing: .12em; text-shadow: 0 0 1.2rem rgb(126 232 255 / 45%); }
-  .combo { color: #ffd98a; font-size: .66rem; font-weight: 650; letter-spacing: .22em; text-shadow: 0 0 .8rem rgb(255 190 80 / 70%); }
+  .score { color: var(--ink); font-size: clamp(1.3rem, 1rem + 1.1vi, 2rem); font-weight: 300; letter-spacing: .12em; }
+  .combo { color: #ffd98a; font-size: .66rem; font-weight: 650; letter-spacing: .22em; }
 
   .weapon {
     position: absolute;
@@ -151,20 +157,17 @@
     display: grid;
     gap: .3rem;
     padding: .7rem .9rem;
-    border-inline-start: 2px solid var(--item-color);
-    background: linear-gradient(to right, color-mix(in srgb, var(--item-color) 14%, transparent), transparent);
-    transition: border-color 200ms ease;
   }
   .weapon-label { color: var(--muted); font-size: .56rem; letter-spacing: .26em; }
-  .weapon-name { color: #fff; font-size: clamp(1rem, .9rem + .4vi, 1.3rem); font-weight: 650; letter-spacing: .2em; text-shadow: 0 0 1rem var(--item-color); }
+  .weapon-name { color: #fff; font-size: clamp(1rem, .9rem + .4vi, 1.3rem); font-weight: 650; letter-spacing: .2em; }
   .weapon-level { display: flex; gap: .3rem; }
-  .weapon-level i { inline-size: 1.4rem; block-size: .3rem; background: var(--item-color); box-shadow: 0 0 .6rem var(--item-color); }
-  .weapon-level i.is-empty { opacity: .18; box-shadow: none; }
-  .overdrive { position: relative; inline-size: 9rem; block-size: .9rem; margin-block-start: .2rem; border: 1px solid rgb(255 194 74 / 60%); overflow: hidden; }
+  .weapon-level i { inline-size: 1.4rem; block-size: .3rem; border-radius: 999px; background: var(--item-color); box-shadow: 0 0 0 1px rgb(6 32 50 / 70%); }
+  .weapon-level i.is-empty { opacity: .34; }
+  .overdrive { position: relative; inline-size: 9rem; block-size: .9rem; margin-block-start: .2rem; border: 1px solid rgb(255 194 74 / 60%); border-radius: 999px; background: var(--glass); overflow: hidden; }
   .overdrive i { position: absolute; inset: 0; transform-origin: left; transform: scaleX(var(--overdrive, 1)); background: linear-gradient(to right, rgb(255 140 30 / 70%), rgb(255 230 120 / 80%)); }
-  .overdrive span { position: relative; display: block; color: #1a0d00; font-size: .52rem; font-weight: 800; letter-spacing: .24em; line-height: .9rem; text-align: center; }
+  .overdrive span { position: relative; display: block; color: #1a0d00; font-size: .52rem; font-weight: 800; letter-spacing: .24em; line-height: .9rem; text-shadow: none; text-align: center; }
 
-  .toast { position: absolute; inset-block-start: 30%; inset-inline: 0; color: #fff; font-size: clamp(1.1rem, .9rem + 1vi, 1.9rem); font-weight: 650; letter-spacing: .3em; text-align: center; opacity: 0; text-shadow: 0 0 1.2rem var(--toast-color, var(--cyan)); }
+  .toast { position: absolute; inset-block-start: 30%; inset-inline: 0; color: #fff; font-family: var(--serif); font-size: clamp(1.1rem, .9rem + 1vi, 1.9rem); font-weight: 400; letter-spacing: .3em; text-align: center; opacity: 0; text-shadow: var(--veil), 0 0 1.2rem var(--toast-color, var(--accent)); }
   .toast.is-shown { animation: toast-pop 1.4s ease-out forwards; }
   .destination { position: absolute; inset-block-start: clamp(1.3rem, 3dvb, 2.2rem); inset-inline-end: clamp(1.3rem, 3vi, 2.8rem); color: var(--muted); font-size: .68rem; letter-spacing: .22em; }
   .sound-button {
@@ -184,9 +187,9 @@
   .sound-button .sound-body { fill: currentColor; stroke-linejoin: round; }
   .sound-button[aria-pressed='true'] .sound-off, .sound-button[aria-pressed='false'] .sound-on { display: none; }
   .sound-button[aria-pressed='false'] { color: var(--muted); }
-  .progress { --flight-progress: 0; position: absolute; inset-inline: clamp(1.3rem, 3vi, 2.8rem); inset-block-end: clamp(1.2rem, 3dvb, 2rem); block-size: 1px; background: rgb(126 232 255 / 16%); overflow: hidden; }
-  .progress i { display: block; inline-size: calc(var(--flight-progress) * 100%); block-size: 100%; background: var(--cyan); box-shadow: 0 0 1rem var(--cyan); transition: inline-size 100ms linear; }
-  .hud.is-approaching .destination { color: #eaffff; text-shadow: 0 0 1rem var(--cyan); }
+  .progress { --flight-progress: 0; position: absolute; inset-inline: clamp(1.3rem, 3vi, 2.8rem); inset-block-end: clamp(1.2rem, 3dvb, 2rem); block-size: 1px; background: rgb(232 250 255 / 24%); overflow: hidden; }
+  .progress i { display: block; inline-size: calc(var(--flight-progress) * 100%); block-size: 100%; background: var(--accent); box-shadow: 0 0 1rem var(--accent); transition: inline-size 100ms linear; }
+  .hud.is-approaching .destination { color: var(--accent); }
 
   .controls {
     position: absolute;
@@ -196,23 +199,22 @@
     justify-items: end;
     gap: .42rem;
     padding: .8rem .9rem;
-    border-inline-end: 1px solid var(--line);
-    color: #a9bed0;
-    background: linear-gradient(to left, rgb(5 18 31 / 48%), transparent);
+    color: var(--ink);
     font-size: .67rem;
     letter-spacing: .08em;
   }
 
-  .controls-title { color: var(--cyan); font-size: .58rem; letter-spacing: .24em; }
+  .controls-title { color: var(--accent); font-size: .58rem; letter-spacing: .24em; }
   .controls p { display: flex; align-items: center; justify-content: end; gap: .34rem; }
   .controls kbd { min-inline-size: 1.7rem; padding: .18rem .36rem; text-align: center; }
   .controls kbd + kbd { margin-inline-start: -.2rem; }
   .controls span { min-inline-size: 2.2rem; text-align: end; }
-  .controls .mouse-control { margin-block-start: .18rem; color: #748ca1; font-size: .58rem; }
+  .controls .mouse-control { margin-block-start: .18rem; color: var(--muted); font-size: .58rem; }
   .controls .mouse-control span { min-inline-size: auto; }
 
-  .compact { background: rgb(2 5 13 / 68%); backdrop-filter: blur(.4rem); }
-  .end { background: radial-gradient(circle at 50% 42%, rgb(22 58 82 / 12%), rgb(2 5 13 / 58%) 70%); backdrop-filter: blur(.15rem); }
+  .compact { background: var(--shade); backdrop-filter: blur(.4rem); }
+  .end { place-content: start center; padding-block-start: clamp(3rem, 13dvb, 9rem); text-shadow: var(--veil); background: linear-gradient(to bottom, rgb(7 34 52 / 44%), transparent 70%); }
+  .end[data-result='gameover'] { background: var(--shade); }
   .end > div { display: grid; justify-items: center; gap: 1rem; }
   .result { display: flex; gap: 2.4rem; margin: 0; }
   .result div { display: grid; gap: .3rem; }
@@ -234,9 +236,9 @@
     transition: transform 160ms ease, border-color 160ms ease, background-color 160ms ease;
   }
   .share-button:hover { transform: translateY(-2px); border-color: rgb(255 255 255 / 70%); background: rgb(20 20 20 / 90%); }
-  .share-button:focus-visible { outline: 2px solid var(--cyan); outline-offset: 4px; }
+  .share-button:focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; }
   .share-button svg { inline-size: 1rem; block-size: 1rem; fill: currentColor; }
-  .end[data-result='complete'] .eyebrow { color: #fff1bf; }
+  .end[data-result='complete'] .eyebrow { color: var(--accent); }
 
   .impact { position: fixed; inset: 0; z-index: 4; pointer-events: none; border: 0 solid rgb(255 73 111 / 0%); opacity: 0; }
   .site-footer {
@@ -244,7 +246,8 @@
     inset-inline: 0;
     inset-block-end: max(.35rem, env(safe-area-inset-bottom));
     z-index: 5;
-    color: rgb(139 162 184 / 72%);
+    color: rgb(222 240 244 / 78%);
+    text-shadow: var(--veil);
     font-size: .58rem;
     line-height: 1.4;
     letter-spacing: .16em;
@@ -270,7 +273,7 @@
 
 @media (pointer: coarse) { button:not(.sound-button) { min-block-size: 3.5rem; min-inline-size: 11rem; } }
 /* 横長の画面では説明を左へ寄せ、右に自機の形を見せる。 */
-@media (min-aspect-ratio: 27/20) { .intro { place-content: center start; padding-inline-start: clamp(2rem, 7vi, 8rem); padding-block-end: 2rem; background: linear-gradient(to right, rgb(2 5 13 / 84%) 20%, transparent 68%); } .intro-copy { max-inline-size: 34rem; } }
+@media (min-aspect-ratio: 27/20) { .intro { place-content: center start; padding-inline-start: clamp(2rem, 7vi, 8rem); padding-block-end: 2rem; background: linear-gradient(to right, var(--shade) 20%, transparent 68%); } .intro-copy { max-inline-size: 34rem; } }
 @media (max-height: 600px) { .intro { padding-block-end: 1.5rem; } .intro-copy { gap: .7rem; } .controls { gap: .25rem; padding-block: .5rem; } .mouse-control { display: none !important; } }
 @media (max-width: 720px) { .controls { display: none; } .legend { font-size: .56rem; } }
 /* 幅の狭い縦画面では、残機5つと区間名で上の段が埋まる。得点は残機とNOVAの下の段へ下げる。 */

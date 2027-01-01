@@ -34,7 +34,7 @@ void main() {
   // 真横から見ても消えきらない、薄い膜。
   float facing = sqrt(abs(dot(normalize(vNormalView), normalize(vViewPosition))));
   float sides = smoothstep(0.0, 0.22, 0.5 - abs(vUv.x - 0.5));
-  // 炉の脈と同じ疎密。後ろへ流れる縞として見せる。
+  // つぼみの脈と同じ疎密。後ろへ流れる縞として見せる。
   float bands = 0.82 + 0.18 * pow(max(0.5 + 0.5 * sin(vUv.y * 34.0 - time * 30.0), 0.0), 2.0);
   vec3 color = mix(edgeColor, coreColor, facing * along * along);
   gl_FragColor = vec4(color * pow(along, 1.6) * (0.55 + flicker * 0.9) * sides * bands * facing * throttle * WAKE_BRIGHTNESS, 1.0);
@@ -85,7 +85,7 @@ varying vec3 vNormalView;
 varying vec3 vViewPosition;
 void main() {
   float fresnel = pow(max(1.0 - abs(dot(normalize(vNormalView), normalize(vViewPosition))), 0.0), 2.4);
-  // 離型の膜に広がる、同心円の震え。
+  // 種の薄皮に広がる、同心円の震え。
   float ripple = pow(max(0.5 + 0.5 * sin(vUv.y * 90.0 + sin(vUv.x * 18.85) * 1.6 - time * 9.0), 0.0), 6.0);
   float sweep = smoothstep(0.08, 0.0, abs(fract(vUv.y * 2.0 - time * 0.6) - 0.5));
   vec3 color = vec3(0.25, 0.6, 1.0) * (fresnel * 1.4 + ripple * 0.2 + sweep * 0.25) + vec3(0.7, 0.9, 1.0) * hit * (0.12 + fresnel);
@@ -100,7 +100,7 @@ interface Trail {
 }
 
 const TRAIL_LENGTH = 34;
-/** 被弾で戻った熱が冷めるまでの秒数。無敵時間の内側に収める。 */
+/** 被弾で始まった芽吹きの熱が引くまでの秒数。無敵時間の内側に収める。 */
 const HEAT_DURATION = 1.5;
 
 function requireMesh(root: THREE.Object3D, name: string): THREE.Mesh {
@@ -132,12 +132,12 @@ export const GLOW_TEXTURE = (() => {
 })();
 
 /**
- * 自機ヒトフキ（一度の流し込みで鋳られた、継ぎ目のない船）の見た目。長い二枚の尾羽の間から流れる光の膜、尾の先のtrail、
- * 船首へ走る線と弾の出口の光、シールド、被弾で戻る熱と点滅を扱う。gameplayの位置はrootを外から動かす。
+ * 自機ヒトツブ（まかれなかった庭の最後の一粒。二枚の尾羽を持つ、継ぎ目のない種の船）の見た目。長い二枚の尾羽の間から流れる光の膜、尾の先のtrail、
+ * 船首へ走る線と弾の出口の光、シールド、被弾で始まる芽吹きの熱と点滅を扱う。gameplayの位置はrootを外から動かす。
  */
 export class PlayerShip {
   readonly root = new THREE.Group();
-  private readonly model: THREE.Object3D;
+  readonly model: THREE.Object3D;
   private readonly flameUniforms = {
     time: { value: 0 },
     reach: { value: WAKE.length },
@@ -174,9 +174,9 @@ export class PlayerShip {
     this.root.add(this.model);
     this.root.add(this.engineLight);
 
-    const hullRoot = requireNode(model, 'OnePour.Root');
-    this.hull = applyHullSkin(requireMesh(model, 'OnePour.Hull'), hullRoot, renderer);
-    applyEngineGlow(requireMesh(model, 'OnePour.Engine'), this.flameUniforms.throttle);
+    const hullRoot = requireNode(model, 'LastSeed.Root');
+    this.hull = applyHullSkin(requireMesh(model, 'LastSeed.Hull'), hullRoot, renderer);
+    applyEngineGlow(requireMesh(model, 'LastSeed.Engine'), this.flameUniforms.throttle);
 
     const wakeMaterial = new THREE.ShaderMaterial({
       vertexShader: WAKE_VERTEX,
@@ -196,7 +196,7 @@ export class PlayerShip {
       sheet.frustumCulled = false;
       hullRoot.add(sheet);
     }
-    const engine = requireNode(model, 'OnePour.Socket.Engine');
+    const engine = requireNode(model, 'LastSeed.Socket.Engine');
     this.engineSockets.push(engine);
     const glow = new THREE.Sprite(
       new THREE.SpriteMaterial({ map: GLOW_TEXTURE(), color: 0x8fb8ff, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true }),
@@ -205,9 +205,9 @@ export class PlayerShip {
     engine.add(glow);
     this.engineGlows.push(glow);
 
-    this.muzzles = ['MuzzleLeft', 'MuzzleRight', 'MuzzleBow'].map((name) => requireNode(model, `OnePour.Socket.${name}`));
-    this.missilePods = ['PodLeft', 'PodRight'].map((name) => requireNode(model, `OnePour.Socket.${name}`));
-    for (const name of ['TrailLeft', 'TrailRight']) this.trails.push(this.createTrail(requireNode(model, `OnePour.Socket.${name}`)));
+    this.muzzles = ['MuzzleLeft', 'MuzzleRight', 'MuzzleBow'].map((name) => requireNode(model, `LastSeed.Socket.${name}`));
+    this.missilePods = ['PodLeft', 'PodRight'].map((name) => requireNode(model, `LastSeed.Socket.${name}`));
+    for (const name of ['TrailLeft', 'TrailRight']) this.trails.push(this.createTrail(requireNode(model, `LastSeed.Socket.${name}`)));
     this.muzzleGlow = new THREE.Sprite(
       new THREE.SpriteMaterial({ map: GLOW_TEXTURE(), blending: THREE.AdditiveBlending, depthWrite: false, transparent: true }),
     );
@@ -303,8 +303,8 @@ export class PlayerShip {
     this.hull.shot.value = 1;
   }
 
-  /** 被弾で炉の熱が戻る。色だけで、性能は変えない。 */
-  reheat(): void {
+  /** ぶつかると土に着いたと思い違い、芽吹きかけて内側から紅く透ける。色だけで、性能は変えない。 */
+  stir(): void {
     this.hull.heat.value = 1;
   }
 

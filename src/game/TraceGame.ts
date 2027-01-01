@@ -3,7 +3,6 @@ import { loadGameAssets } from './assets';
 import { GAME_CONFIG, HAZARD_STATS, ITEM_PRESENTATION, type HazardKind, type ItemKind, WEAPON_IDS, type WeaponId } from './config';
 import { SILENT_GROOVE, type GrooveFrame } from './audio/beat';
 import { GameAudio } from './audio/GameAudio';
-import { AltitudeCues, type AltitudeBody } from './fx/AltitudeCues';
 import { ClubLasers } from './fx/ClubLasers';
 import { Explosions } from './fx/Explosions';
 import { HazardField, type Hazard } from './Hazards';
@@ -11,8 +10,8 @@ import { ItemField } from './ItemField';
 import { sampleJourney, type JourneyLook } from './journey';
 import { chooseDrop } from './drops';
 import { GLOW_TEXTURE, PlayerShip } from './PlayerShip';
+import { BudBackdrop, LIGHT_DIRECTION, WATER_Y, type WaterBody } from './render/BudBackdrop';
 import { PostProcessing } from './render/PostProcessing';
-import { SpaceBackdrop, SUN_DIRECTION } from './render/SpaceBackdrop';
 import { ThreatMarkers } from './ThreatMarkers';
 import { xShareUrl } from './share';
 import { advanceFlight, collectItem, comboMultiplier, consumeNova, createGameState, flightIntensity, registerCut, resolveCollision, type GameState } from './state';
@@ -61,20 +60,20 @@ const SHIP_HOME = new THREE.Vector3(0, -1.65, 0);
 /** 開始前に自機の形を見せる位置。操作説明と重ならない右側の手前に置く。 */
 const SHIP_SHOWCASE = new THREE.Vector3(4.1, 2.0, 4.2);
 const SHOWCASE_MIN_ASPECT = 1.35;
-// Star Fox / Ace Combatのように、やや高い位置から見下ろしてYとZを画面上で分ける。
+// やや高い位置から見下ろし、高さと奥行きを画面上で分ける。
 const CAMERA_HOME = new THREE.Vector3(0, 6.5, 13.2);
 const CAMERA_TARGET = new THREE.Vector3(0, -0.45, -14);
 /**
- * 炉の星が見える向き（CAMERA_HOMEから、奥行き1あたりの横と縦）。
- * 飛来物は画面中央の奥から来るので、重ならない右上へ外す。最接近のときだけ中央へ降りてくる。
+ * つぼみの口の光が見える向き（CAMERA_HOMEから、奥行き1あたりの横と縦）。
+ * 飛来物は画面中央の奥から来るので、重ならない右上へ外す。満開のときだけ中央へ降りてくる。
  */
-const STAR_BEARING = new THREE.Vector2(0.22, 0.115);
-/** 最接近で星が降りてくる場所。 */
-const STAR_ARRIVAL = new THREE.Vector3(0, 2.5, -16);
-/** クリア後に星が落ち着く場所。 */
-const STAR_AFTERGLOW = new THREE.Vector3(0, 17, -70);
+const STAR_BEARING = new THREE.Vector2(0.22, 0.096);
+/** 満開の場面で、花びらが倒れきるまでの秒数。 */
+const BLOOM_DURATION = 4.2;
+/** クリア後に自機が降りる水面の場所。 */
+const LANDING = new THREE.Vector3(0, WATER_Y + 0.75, -11);
 const DUST_COUNT = 900;
-const FLASH_HIT = new THREE.Color(1.0, 0.72, 0.42);
+const FLASH_HIT = new THREE.Color(1.0, 0.84, 0.6);
 const MAX_PIXEL_RATIO = 1.5;
 const MIN_RENDER_SCALE = 0.55;
 const CAMERA_FOV = 54;
@@ -87,17 +86,16 @@ export class TraceGame {
   private readonly scene = new THREE.Scene();
   private readonly camera = new THREE.PerspectiveCamera(CAMERA_FOV, 1, 0.1, 2600);
   private readonly clock = new THREE.Clock();
-  private readonly backdrop = new SpaceBackdrop();
+  private readonly backdrop = new BudBackdrop(sampleJourney(0));
   private readonly explosions = new Explosions();
   private readonly lasers = new ClubLasers();
   private readonly audio = new GameAudio();
   private readonly reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
   private groove: GrooveFrame = SILENT_GROOVE;
-  private readonly altitude = new AltitudeCues(this.scene);
   private readonly threats: ThreatMarkers;
-  private readonly hemiLight = new THREE.HemisphereLight(0x8fb4ff, 0x120a14, 0.55);
+  private readonly hemiLight = new THREE.HemisphereLight(0xdcecff, 0x2c3a62, 0.6);
   private readonly sunLight = new THREE.DirectionalLight(0xffe2bc, 3.4);
-  private readonly keyLight = new THREE.DirectionalLight(0xd8e8ff, 2.3);
+  private readonly keyLight = new THREE.DirectionalLight(0xf2f6ff, 2.3);
   private readonly bounceLight = new THREE.DirectionalLight(0x4f8dff, 1.2);
   private readonly fog: THREE.FogExp2;
   private readonly reticle = new THREE.Group();
@@ -109,11 +107,14 @@ export class TraceGame {
   private state: GameState = createGameState();
 
   private spawnTimer = 1.2;
-  private crucibleTimer: number = GAME_CONFIG.crucibleInterval * 0.6;
+  private nectarTimer: number = GAME_CONFIG.nectarInterval * 0.6;
   private itemTimer: number = GAME_CONFIG.firstItemDelay;
   private resizePending = false;
   private hitStop = 0;
   private approachTime = 0;
+  /** 満開の場面の進み。0で閉じ、1で花びらが倒れきる。 */
+  private bloom = 0;
+  private landingTime = 0;
   private endDelay = 0;
   private shake = 0;
   private impact = 0;
@@ -135,8 +136,8 @@ export class TraceGame {
   private frameTimeAverage = 1 / 60;
   private lastFrameTime = 0;
   private scaleCooldown = 2;
-  private readonly sunScreen = new THREE.Vector2();
   private readonly scratch = new THREE.Vector3();
+  private readonly scratch2 = new THREE.Vector2();
   private readonly aimPoint = new THREE.Vector3();
   private cameraFollowX = 0;
   private cameraFollowY = SHIP_HOME.y;
@@ -149,13 +150,12 @@ export class TraceGame {
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.0;
-    this.fog = new THREE.FogExp2(0x070c1c, 0.0052);
+    this.fog = new THREE.FogExp2(0x4f9a9c, 0.003);
     this.scene.fog = this.fog;
     this.camera.position.copy(CAMERA_HOME);
     this.camera.lookAt(CAMERA_TARGET);
 
     this.scene.add(this.backdrop.group, this.lasers.mesh, this.explosions.group);
-    this.backdrop.bake(this.renderer);
     const pmrem = new THREE.PMREMGenerator(this.renderer);
     this.scene.environment = pmrem.fromScene(this.backdrop.createEnvironmentScene(), 0.04, 1, 4000).texture;
     pmrem.dispose();
@@ -176,13 +176,13 @@ export class TraceGame {
 
   private buildLights(): void {
     this.scene.add(this.hemiLight);
-    // 画面奥の太陽から差す暖色のrim。手前から見ると自機と飛来物の輪郭に光が回る。
-    this.sunLight.position.copy(SUN_DIRECTION).multiplyScalar(60);
+    // つぼみの口から差す光。手前から見ると自機と飛来物の輪郭に光が回る。
+    this.sunLight.position.copy(LIGHT_DIRECTION).multiplyScalar(60);
     this.scene.add(this.sunLight);
     // カメラ左上後方からのkey。形状の読みやすさを担う。
     this.keyLight.position.set(-8, 12, 14);
     this.scene.add(this.keyLight);
-    // 右下の氷惑星側から返る青い照り返し。
+    // 露の水面から返る青い照り返し。
     this.bounceLight.position.set(10, -6, -4);
     this.scene.add(this.bounceLight);
   }
@@ -215,7 +215,7 @@ export class TraceGame {
       sprite.scale.setScalar(scale);
       return sprite;
     };
-    this.targetStar.add(glow(0xfff0d8, 6, 1.6), glow(0xffa64a, 2, 5), glow(0xff5a1e, 0.6, 14));
+    this.targetStar.add(glow(0xfffbee, 5, 1.5), glow(0xfff0c8, 0.9, 5), glow(0xbfe4ff, 0.16, 15));
     this.placeTargetStar(-140);
     this.scene.add(this.targetStar);
   }
@@ -224,11 +224,12 @@ export class TraceGame {
     const distance = CAMERA_HOME.z - z;
     // 縦長の画面では、右上のボタンに隠れないよう中央へ寄せる。
     const side = Math.min(STAR_BEARING.x, this.camera.aspect * 0.2);
+    this.backdrop.aim(this.scratch2.set(side, STAR_BEARING.y), CAMERA_HOME);
     this.targetStar.position.set(side * distance, CAMERA_HOME.y + STAR_BEARING.y * distance, z);
   }
 
   private createReticle(): void {
-    const material = new THREE.LineBasicMaterial({ color: new THREE.Color(0xaaf6ff).multiplyScalar(1.6), transparent: true, opacity: 0.85, fog: false });
+    const material = new THREE.LineBasicMaterial({ color: new THREE.Color(0xffffff).multiplyScalar(1.6), transparent: true, opacity: 0.85, fog: false });
     const ring = new THREE.EllipseCurve(0, 0, 0.55, 0.55, 0, Math.PI * 2).getPoints(48).map((point) => new THREE.Vector3(point.x, point.y, 0));
     this.reticle.add(new THREE.LineLoop(new THREE.BufferGeometry().setFromPoints(ring), material));
     const ticks: THREE.Vector3[] = [];
@@ -255,7 +256,7 @@ export class TraceGame {
         ship,
         hazards: new HazardField(assets, this.scene),
         items: new ItemField(assets.itemEmblems, this.scene, this.ui.itemTags),
-        weapons: new WeaponSystem(this.scene, this.explosions, assets.missile, ship, (weapon) => {
+        weapons: new WeaponSystem(this.scene, this.explosions, assets.dewdrop, ship, (weapon) => {
           ship.showShot();
           this.audio.shot(weapon);
         }),
@@ -275,7 +276,7 @@ export class TraceGame {
   private async prewarm(assets: Awaited<ReturnType<typeof loadGameAssets>>): Promise<void> {
     const staging = new THREE.Group();
     staging.position.set(0, 0, -40);
-    for (const template of [...Object.values(assets.hazards).flat(), ...Object.values(assets.itemEmblems), assets.missile]) {
+    for (const template of [...Object.values(assets.hazards), ...Object.values(assets.itemEmblems), assets.dewdrop]) {
       staging.add(template.clone(true));
     }
     this.scene.add(staging);
@@ -429,8 +430,8 @@ export class TraceGame {
     this.reticle.visible = true;
     this.audio.setDepth(0);
     this.audio.start();
-    this.ui.status.textContent = '炉の星へ向けて飛び立った';
-    this.toast('TO THE FURNACE', 0xffc890);
+    this.ui.status.textContent = 'つぼみの口の光へ向けて飛び立った';
+    this.toast('TO THE OPENING', 0xfff0c8);
     this.clock.getDelta();
     this.updateHud(true);
   }
@@ -438,10 +439,14 @@ export class TraceGame {
   private reset(): void {
     this.state = createGameState();
     this.spawnTimer = 1.2;
-    this.crucibleTimer = GAME_CONFIG.crucibleInterval * 0.6;
+    this.nectarTimer = GAME_CONFIG.nectarInterval * 0.6;
     this.itemTimer = GAME_CONFIG.firstItemDelay;
     this.hitStop = 0;
     this.approachTime = 0;
+    this.bloom = 0;
+    this.landingTime = 0;
+    this.worldSpeed = GAME_CONFIG.hazardSpeedStart;
+    this.backdrop.setLanding(0, 0, 0);
     this.endDelay = 0;
     this.novaRadius = null;
     this.novaFlash = 0;
@@ -568,17 +573,17 @@ export class TraceGame {
     const maxHazards = Math.round(THREE.MathUtils.lerp(GAME_CONFIG.maxHazardsStart, GAME_CONFIG.maxHazardsEnd, intensity));
     if (this.spawnTimer <= 0 && world.hazards.hazards.length < maxHazards) {
       const roll = Math.random();
-      const miscastShare = 0.2 + intensity * 0.15;
+      const sproutShare = 0.2 + intensity * 0.15;
       const kind: HazardKind =
-        roll < miscastShare ? 'miscast' : roll < miscastShare + 0.16 ? 'closedMould' : roll < miscastShare + 0.5 ? 'halfMould' : 'spill';
+        roll < sproutShare ? 'sprout' : roll < sproutShare + 0.16 ? 'pod' : roll < sproutShare + 0.5 ? 'husk' : 'fluff';
       this.spawnHazard(kind, world);
       const interval = THREE.MathUtils.lerp(GAME_CONFIG.spawnIntervalStart, GAME_CONFIG.spawnIntervalEnd, intensity);
       this.spawnTimer = interval * (0.65 + Math.random() * 0.7);
     }
-    this.crucibleTimer -= delta;
-    if (this.crucibleTimer <= 0) {
-      this.spawnHazard('crucible', world);
-      this.crucibleTimer = GAME_CONFIG.crucibleInterval * (0.8 + Math.random() * 0.4);
+    this.nectarTimer -= delta;
+    if (this.nectarTimer <= 0) {
+      this.spawnHazard('nectar', world);
+      this.nectarTimer = GAME_CONFIG.nectarInterval * (0.8 + Math.random() * 0.4);
     }
     this.itemTimer -= delta;
     if (this.itemTimer <= 0) {
@@ -620,7 +625,7 @@ export class TraceGame {
           THREE.MathUtils.randFloat(GAME_CONFIG.fieldMinY, GAME_CONFIG.fieldMaxY),
           0,
         );
-    const speedScale = kind === 'spill' ? 1.15 : kind === 'closedMould' ? 0.82 : kind === 'miscast' ? 0.95 : 1;
+    const speedScale = kind === 'fluff' ? 1.15 : kind === 'pod' ? 0.82 : kind === 'sprout' ? 0.95 : 1;
     const velocity = target.sub(start).normalize().multiplyScalar(this.worldSpeed * speedScale);
     world.hazards.spawn(kind, start, velocity);
   }
@@ -637,16 +642,16 @@ export class TraceGame {
   private destroyHazard(hazard: Hazard, world: World, scored: boolean): void {
     hazard.hp = 0;
     const drift = hazard.velocity.clone().multiplyScalar(0.55);
-    this.explosions.explode(hazard.position, hazard.radius, hazard.style, drift);
+    this.explosions.explode(hazard.position, hazard.radius, hazard.kind, drift);
     this.shake = Math.min(1.4, this.shake + hazard.radius * 0.14);
-    this.audio.effect(hazard.kind === 'closedMould' || hazard.kind === 'crucible' ? 'explodeBig' : 'explode');
-    if (hazard.kind === 'closedMould' || hazard.kind === 'crucible') this.hitStop = Math.max(this.hitStop, GAME_CONFIG.hitStopDuration);
-    if (hazard.kind === 'miscast') this.audio.effect('chime');
-    if (hazard.kind === 'crucible') this.audio.effect('pour');
+    this.audio.effect(hazard.kind === 'pod' || hazard.kind === 'nectar' ? 'explodeBig' : 'explode');
+    if (hazard.kind === 'pod' || hazard.kind === 'nectar') this.hitStop = Math.max(this.hitStop, GAME_CONFIG.hitStopDuration);
+    if (hazard.kind === 'sprout') this.audio.effect('chime');
+    if (hazard.kind === 'nectar') this.audio.effect('nectar');
     if (scored) {
       this.state = registerCut(this.state, HAZARD_STATS[hazard.kind].points);
-      // 合わせ型は二つの片割れへ分かれ、片割れは残っていた湯をしぶきにして散らす。
-      const split = hazard.kind === 'closedMould' ? 'halfMould' : hazard.kind === 'halfMould' && Math.random() < 0.6 ? 'spill' : null;
+      // 閉じた莢は二つの片莢へ分かれ、片莢は残っていた綿毛の種をこぼす。
+      const split = hazard.kind === 'pod' ? 'husk' : hazard.kind === 'husk' && Math.random() < 0.6 ? 'fluff' : null;
       if (split) {
         for (const side of [-1, 1]) {
           const offset = new THREE.Vector3(side * hazard.radius * 0.5, THREE.MathUtils.randFloatSpread(hazard.radius * 0.4), 0);
@@ -681,12 +686,12 @@ export class TraceGame {
         this.shake = Math.min(1.6, this.shake + 0.6);
         this.impact = Math.max(this.impact, 0.35);
         this.toast('SHIELD BREAK', ITEM_PRESENTATION.shield.color);
-        this.ui.status.textContent = '離型の膜が一度だけ身代わりになった';
+        this.ui.status.textContent = '種の薄皮が一度だけ身代わりになった';
       } else {
         this.audio.effect(outcome === 'gameover' ? 'gameover' : 'damage');
         this.shake = 1.6;
         this.impact = 1;
-        world.ship.reheat();
+        world.ship.stir();
         this.flashImpact();
         this.explosions.explode(ship, 0.9, 'ship', new THREE.Vector3(0, 0, 6));
         if (outcome === 'gameover') {
@@ -696,10 +701,10 @@ export class TraceGame {
           this.audio.stop(1.6);
           this.reticle.visible = false;
           this.releaseInput();
-          this.ui.status.textContent = '船は溶けて、湯に戻った';
+          this.ui.status.textContent = '種は眠りに戻った';
         } else {
           this.toast(`LIFE ×${this.state.lives}`, 0xff4a6a);
-          this.ui.status.textContent = `被弾して熱が戻った。残機${this.state.lives}`;
+          this.ui.status.textContent = `被弾して芽吹きかけた。残機${this.state.lives}`;
         }
       }
       this.updateHud(true);
@@ -770,23 +775,36 @@ export class TraceGame {
     world.items.clear();
     this.releaseInput();
     this.reticle.visible = false;
-    this.ui.status.textContent = '炉の星へ最接近';
+    this.ui.status.textContent = 'つぼみが開きはじめた';
     this.ui.hud.classList.add('is-approaching');
-    this.toast('THE FURNACE STAR', 0xfff1bf);
+    this.toast('IN BLOOM', 0xfff1bf);
   }
 
+  /** 花びらが倒れて外の空が見える。自機は中央へ戻り、光の正面を飛ぶ。 */
   private updateApproach(delta: number, world: World): void {
     this.approachTime += delta;
-    const t = Math.min(1, this.approachTime / 3.6);
-    const eased = 1 - Math.pow(1 - t, 3);
+    const t = Math.min(1, this.approachTime / BLOOM_DURATION);
+    this.bloom = t * t * (3 - 2 * t);
     this.placeTargetStar(-70);
-    this.targetStar.position.lerp(STAR_ARRIVAL, eased);
-    this.targetStar.scale.setScalar(THREE.MathUtils.lerp(2.2, 7 + this.state.depth * 2, eased));
-    this.renderer.toneMappingExposure = 1 + eased * (0.35 + this.state.depth * 0.08);
+    this.targetStar.scale.setScalar(THREE.MathUtils.lerp(2.2, 4.5 + this.state.depth * 1.2, this.bloom));
     world.ship.root.position.x = THREE.MathUtils.damp(world.ship.root.position.x, 0, 2, delta);
     world.ship.root.position.y = THREE.MathUtils.damp(world.ship.root.position.y, SHIP_HOME.y, 2, delta);
     world.ship.root.rotation.z = THREE.MathUtils.damp(world.ship.root.rotation.z, 0, 3, delta);
     if (t >= 1) this.finish(true);
+  }
+
+  /** 満開のあと、種は水面へ降りる。触れた所から輪が広がる。 */
+  private updateLanding(delta: number, world: World): void {
+    const root = world.ship.root;
+    this.landingTime += delta;
+    const settle = THREE.MathUtils.smoothstep(this.landingTime, 0, 2.6);
+    root.position.x = THREE.MathUtils.damp(root.position.x, LANDING.x, 3, delta);
+    root.position.y = THREE.MathUtils.lerp(SHIP_HOME.y, LANDING.y, settle) + Math.sin(this.landingTime * 1.3) * 0.06 * settle;
+    root.position.z = THREE.MathUtils.lerp(SHIP_HOME.z, LANDING.z, settle);
+    root.rotation.x = THREE.MathUtils.damp(root.rotation.x, 0, 3, delta);
+    root.rotation.z = THREE.MathUtils.damp(root.rotation.z, 0, 3, delta);
+    this.worldSpeed = THREE.MathUtils.damp(this.worldSpeed, 0, 1.6, delta);
+    this.backdrop.setLanding(root.position.x, root.position.z, Math.max(0, this.landingTime - 1.8));
   }
 
   private finish(completed: boolean): void {
@@ -795,15 +813,15 @@ export class TraceGame {
       this.state = { ...this.state, phase: 'complete', score: this.state.score + bonus };
       this.audio.effect('clear');
       this.audio.stop(1.6);
+      this.world?.weapons.clear();
     }
     this.releaseInput();
-    this.renderer.toneMappingExposure = 1;
     this.ui.hud.hidden = true;
     this.ui.hud.classList.remove('is-approaching');
     this.ui.end.hidden = false;
     this.ui.end.dataset.result = completed ? 'complete' : 'gameover';
     this.ui.endTitle.textContent = completed ? 'GAME CLEAR' : 'GAME OVER';
-    this.ui.endNote.textContent = completed ? '炉の火を浴びて、船はようやく仕上がった。' : '船は溶けて、また湯に戻った。';
+    this.ui.endNote.textContent = completed ? 'つぼみが開いた。落ちた所が、いちばん良い場所だった。' : '種は土を知らないまま、眠りに戻った。';
     this.ui.endScore.textContent = this.state.score.toLocaleString('en-US');
     this.ui.endKills.textContent = `${this.state.kills}`;
     this.ui.shareButton.href = xShareUrl(
@@ -847,18 +865,15 @@ export class TraceGame {
   }
 
   private applyJourney(look: JourneyLook): void {
-    this.fog.color.setHex(look.fogColor);
+    this.fog.color.setHex(look.flesh);
     this.fog.density = look.fogDensity;
-    this.hemiLight.color.setHex(look.hemiSky);
-    this.hemiLight.groundColor.setHex(look.hemiGround);
     this.hemiLight.intensity = look.hemiIntensity;
     this.sunLight.color.setHex(look.sunColor);
     this.sunLight.intensity = look.sunIntensity;
-    this.keyLight.color.setHex(look.keyColor);
     this.keyLight.intensity = look.keyIntensity;
     this.bounceLight.color.setHex(look.bounceColor);
     this.bounceLight.intensity = look.bounceIntensity;
-    if (this.state.phase !== 'approach') this.renderer.toneMappingExposure = look.exposure;
+    this.renderer.toneMappingExposure = look.exposure + this.bloom * 0.06;
     if (look.destination !== this.journeyLabel) {
       this.journeyLabel = look.destination;
       this.ui.destination.textContent = look.destination;
@@ -878,7 +893,7 @@ export class TraceGame {
       if (z > 14) {
         z -= 180;
         positions[i6] = positions[i6 + 3] = (Math.random() - 0.5) * 90;
-        // 黄道面付近に塵を寄せ、高さが床からの距離として読めるようにする。
+        // 水面の近くに花粉を寄せ、高さが水からの距離として読めるようにする。
         const onPlane = Math.random() < 0.55;
         const y = onPlane ? -4.8 + Math.random() * 1.6 : (Math.random() - 0.35) * 46;
         positions[i6 + 1] = positions[i6 + 4] = y;
@@ -897,7 +912,7 @@ export class TraceGame {
   }
 
   private updateCamera(delta: number, elapsed: number): void {
-    const ship = this.state.phase === 'ready' ? SHIP_HOME : this.world?.ship.root.position ?? SHIP_HOME;
+    const ship = this.state.phase === 'ready' || this.state.phase === 'complete' ? SHIP_HOME : this.world?.ship.root.position ?? SHIP_HOME;
     this.cameraFollowX = THREE.MathUtils.damp(this.cameraFollowX, ship.x, 5, delta);
     this.cameraFollowY = THREE.MathUtils.damp(this.cameraFollowY, ship.y, 5, delta);
     this.shake = Math.max(0, this.shake - delta * 2.2);
@@ -913,7 +928,7 @@ export class TraceGame {
     );
     this.scratch.set(
       CAMERA_TARGET.x + this.cameraFollowX * 0.34,
-      CAMERA_TARGET.y + lift * 0.72,
+      CAMERA_TARGET.y + lift * 0.72 + this.bloom * 1.9,
       CAMERA_TARGET.z,
     );
     this.camera.lookAt(this.scratch);
@@ -927,14 +942,10 @@ export class TraceGame {
   }
 
   private updatePost(elapsed: number, delta: number): void {
-    const sun = this.backdrop.sunWorldPosition(this.scratch).project(this.camera);
-    const inFront = sun.z < 1;
-    this.sunScreen.set(sun.x * 0.5 + 0.5, sun.y * 0.5 + 0.5);
-    const visibility = inFront ? this.backdrop.sunVisibility(this.camera) : 0;
     this.impact = Math.max(0, this.impact - delta * 2.4);
     this.novaFlash = Math.max(0, this.novaFlash - delta * 2.8);
     const bloomBoost = this.state.depth * 0.04 + (this.state.overdrive > 0 ? 0.12 : 0) + this.novaFlash * 0.3 + this.groove.pulse * this.motionScale() * 0.22;
-    this.post.update(elapsed, this.sunScreen, visibility, this.impact, Math.pow(this.novaFlash, 3) * 0.45, bloomBoost);
+    this.post.update(elapsed, this.impact, Math.pow(this.novaFlash, 3) * 0.45, bloomBoost);
   }
 
   private readonly animate = (): void => {
@@ -967,7 +978,7 @@ export class TraceGame {
       }
       if (world) {
         world.ship.update(delta, elapsed, {
-          throttle: 1 + Math.min(0.4, Math.abs(this.shipVelocityX) * 0.03) + (phase === 'approach' ? 0.5 : 0),
+          throttle: phase === 'complete' ? 0.3 : 1 + Math.min(0.4, Math.abs(this.shipVelocityX) * 0.03) + (phase === 'approach' ? 0.3 : 0),
           overdrive: this.state.overdrive > 0,
           invulnerable: this.state.invulnerable > 0 && phase === 'playing',
           pulse: this.groove.pulse * this.motionScale(),
@@ -986,30 +997,28 @@ export class TraceGame {
         world.ship.setShield(this.state.shield);
       }
       this.reticle.rotation.z = elapsed * 0.6;
-      if (phase === 'complete') {
-        // 仕上がった後は、結果の文字を読めるよう、見出しの上まで引かせる。
-        const settle = 1 - Math.exp(-3 * delta);
-        this.targetStar.position.lerp(STAR_AFTERGLOW, settle);
-        this.targetStar.scale.setScalar(THREE.MathUtils.lerp(this.targetStar.scale.x, 2, settle));
-      } else if (phase !== 'approach') {
+      if (phase === 'complete' && world) this.updateLanding(delta, world);
+      else if (phase !== 'approach') {
         this.placeTargetStar(THREE.MathUtils.lerp(-140, -70, flightIntensity(this.state.elapsed)));
-        // 目的の星が脈打つ炉だと読めるよう、拍で膨らませる。
+        // つぼみが開こうとして押す脈。拍で膨らませる。
         const swell = 1 + this.groove.pulse * this.motionScale() * 0.45;
         this.targetStar.scale.setScalar(THREE.MathUtils.lerp(1, 2.2, flightIntensity(this.state.elapsed)) * swell);
       }
       this.explosions.update(delta, this.camera);
       this.updateDust(delta, look);
       this.updateCamera(rawDelta, elapsed);
+      const bodies: WaterBody[] = [];
       if (world) {
-        const bodies: AltitudeBody[] = [{ position: world.ship.root.position, radius: GAME_CONFIG.shipHitRadius }];
-        for (const hazard of world.hazards.hazards) bodies.push({ position: hazard.position, radius: hazard.radius });
+        // 自機、アイテム、近い飛来物の順に、水面の影と輪を付ける。
+        if (world.ship.root.visible) bodies.push({ position: world.ship.root.position, radius: GAME_CONFIG.shipHitRadius });
         for (const item of world.items.items) bodies.push({ position: item.object.position, radius: 1.4 });
-        this.altitude.update(delta, elapsed, this.worldSpeed, look, bodies);
+        for (const hazard of [...world.hazards.hazards].sort((a, b) => b.position.z - a.position.z)) bodies.push({ position: hazard.position, radius: hazard.radius });
       }
+      this.backdrop.update(delta, elapsed, look, this.bloom, this.groove.pulse * this.motionScale(), this.worldSpeed, bodies);
     }
     this.lasers.update(rawDelta, this.groove, this.state.depth / GAME_CONFIG.maxDepth, this.motionScale());
-    this.backdrop.update(elapsed, look, this.camera, this.groove.pulse * this.motionScale());
     this.updatePost(elapsed, rawDelta);
+    this.backdrop.renderReflection(this.renderer, this.camera);
     this.post.render();
   };
 }

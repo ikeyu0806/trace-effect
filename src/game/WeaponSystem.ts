@@ -103,6 +103,9 @@ export class WeaponSystem {
   private readonly boltGeometry: THREE.BufferGeometry;
   private readonly boltCoreMaterial: THREE.MeshBasicMaterial;
   private readonly boltOuterMaterial: THREE.MeshBasicMaterial;
+  /** 弾の後ろ側だけに見せる濃い縁。明るい花びらの前でも弾が溶けない。 */
+  private readonly boltSheathMaterial = new THREE.MeshBasicMaterial({ color: 0x05204a, side: THREE.BackSide });
+  private readonly boltSheathGeometry = new THREE.CapsuleGeometry(0.2, 1.35, 4, 8).rotateX(Math.PI / 2);
   private readonly waveGeometry = new THREE.TorusGeometry(1, 0.03, 6, 96);
   private readonly waveMaterial: THREE.MeshBasicMaterial;
   private readonly waveInnerMaterial: THREE.MeshBasicMaterial;
@@ -118,7 +121,7 @@ export class WeaponSystem {
   constructor(
     private readonly scene: THREE.Scene,
     private readonly explosions: Explosions,
-    private readonly missileTemplate: THREE.Object3D,
+    private readonly dewdropTemplate: THREE.Object3D,
     private readonly ship: PlayerShip,
     private readonly onFire: (weapon: WeaponId) => void = () => undefined,
   ) {
@@ -244,13 +247,14 @@ export class WeaponSystem {
     const mesh = new THREE.Mesh(this.boltGeometry, center ? this.boltCoreMaterial : this.boltOuterMaterial);
     mesh.position.copy(start);
     mesh.quaternion.setFromUnitVectors(this.forward, this.scratch.copy(velocity).normalize());
+    mesh.add(new THREE.Mesh(this.boltSheathGeometry, this.boltSheathMaterial));
     if (!center) mesh.scale.set(0.8, 0.8, 0.75);
     this.scene.add(mesh);
     this.bolts.push({ mesh, velocity, damage });
   }
 
   private spawnMissile(start: THREE.Vector3, velocity: THREE.Vector3, targetId: number | null, damage: number): void {
-    const object = this.missileTemplate.clone(true);
+    const object = this.dewdropTemplate.clone(true);
     object.scale.setScalar(0.5);
     object.position.copy(start);
     this.scene.add(object);
@@ -333,8 +337,9 @@ export class WeaponSystem {
   }
 
   private updateMissiles(delta: number, hazards: readonly Hazard[], onHit: HitHandler): void {
-    const flame = new THREE.Color(1.0, 0.55, 0.15);
-    const smoke = new THREE.Color(0.32, 0.3, 0.3);
+    // 追尾するのは種が抱えてきた露の玉。HOMINGの色の光と、薄い靄を引く。
+    const flame = new THREE.Color(1.0, 0.5, 0.14);
+    const smoke = new THREE.Color(0.22, 0.34, 0.42);
     for (let index = this.missiles.length - 1; index >= 0; index -= 1) {
       const missile = this.missiles[index];
       missile.age += delta;

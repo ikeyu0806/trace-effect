@@ -1,9 +1,7 @@
 import * as THREE from 'three';
 import { boundingRadius, cloneWithMaterials, type GameAssets } from './assets';
 import { HAZARD_STATS, type HazardKind } from './config';
-import type { ExplosionStyle } from './fx/Explosions';
 import { maxPips, remainingPips } from './integrity';
-import { GLOW_TEXTURE } from './PlayerShip';
 
 interface FlashMaterial {
   material: THREE.MeshStandardMaterial;
@@ -11,14 +9,6 @@ interface FlashMaterial {
   baseEmissive: THREE.Color;
   baseIntensity: number;
 }
-
-const HAZARD_STYLE: Record<HazardKind, ExplosionStyle> = {
-  spill: 'spill',
-  halfMould: 'mould',
-  closedMould: 'mould',
-  miscast: 'miscast',
-  crucible: 'crucible',
-};
 
 export interface Hazard {
   id: number;
@@ -32,40 +22,64 @@ export interface Hazard {
   radius: number;
   flash: number;
   age: number;
-  style: ExplosionStyle;
   materials: FlashMaterial[];
   pips: THREE.Sprite[];
 }
 
-const FLASH_COLOR = new THREE.Color(1.0, 0.75, 0.55);
-const PIP_LIVE = new THREE.Color(1.0, 0.86, 0.45);
-const PIP_CRITICAL = new THREE.Color(1.0, 0.32, 0.22);
-const PIP_GONE = new THREE.Color(0.18, 0.16, 0.14);
-const DAMAGE_COLOR = new THREE.Color(0.28, 0.16, 0.1);
+const FLASH_COLOR = new THREE.Color(1.0, 0.8, 0.62);
+const PIP_LIVE = new THREE.Color(1.0, 0.94, 0.72);
+const PIP_CRITICAL = new THREE.Color(1.0, 0.24, 0.3);
+const PIP_GONE = new THREE.Color(0.1, 0.12, 0.18);
+/** 傷むほど、乾いて色が抜ける。 */
+const DAMAGE_COLOR = new THREE.Color(0xc08a72);
 
-/** 鋳物場の残り物（しぶき、鋳型、鋳損じ、るつぼ）の生成・移動・被弾発光・破棄を扱う。 */
+/** 明るい花びらの前でも暗い水の前でも数えられるよう、濃い縁を付けた点。 */
+const PIP_TEXTURE = (() => {
+  let texture: THREE.Texture | null = null;
+  return () => {
+    if (texture) return texture;
+    const canvas = document.createElement('canvas');
+    canvas.width = canvas.height = 64;
+    const context = canvas.getContext('2d');
+    if (!context) throw new Error('2D canvas is unavailable');
+    context.fillStyle = '#04101f';
+    context.beginPath();
+    context.arc(32, 32, 30, 0, Math.PI * 2);
+    context.fill();
+    context.fillStyle = '#fff';
+    context.beginPath();
+    context.arc(32, 32, 19, 0, Math.PI * 2);
+    context.fill();
+    texture = new THREE.CanvasTexture(canvas);
+    texture.colorSpace = THREE.SRGBColorSpace;
+    return texture;
+  };
+})();
+
+/** 庭に残された飛来物（綿毛の種、莢、片莢、巻いた芽、蜜の玉）の生成・移動・被弾発光・破棄を扱う。 */
 export class HazardField {
   readonly hazards: Hazard[] = [];
   private nextId = 1;
   private readonly templateRadius = new Map<THREE.Object3D, number>();
 
   constructor(private readonly assets: GameAssets, private readonly scene: THREE.Scene) {
-    for (const template of Object.values(assets.hazards).flat()) {
+    for (const template of Object.values(assets.hazards)) {
       this.templateRadius.set(template, boundingRadius(template));
     }
   }
 
   spawn(kind: HazardKind, position: THREE.Vector3, velocity: THREE.Vector3): Hazard {
     const stats = HAZARD_STATS[kind];
-    const templates = this.assets.hazards[kind];
-    const template = templates[Math.floor(Math.random() * templates.length)];
+    const template = this.assets.hazards[kind];
     const body = cloneWithMaterials(template);
     // 見た目の最も外側を当たり半径に合わせ、触れて見えたら当たるようにする。
     body.scale.setScalar(stats.radius / (this.templateRadius.get(template) ?? 1));
-    if (kind === 'halfMould') {
-      // 船の形が写った面を必ずプレイヤーへ向ける。傾きだけ乱数にし、面の中で回す。
-      const face = Math.random() < 0.5 ? 1 : -1;
-      body.rotation.set(face * Math.PI * 0.5 + (Math.random() - 0.5) * 1.1, Math.random() * Math.PI * 2, (Math.random() - 0.5) * 1.1, 'XZY');
+    if (kind === 'husk') {
+      // 巻いた帯が横から見え、閉じた莢と見分けられる向きにする。
+      body.rotation.set((Math.random() - 0.5) * 0.9, Math.PI * 0.5 + (Math.random() - 0.5) * 1.1, Math.random() * Math.PI * 2, 'ZXY');
+    } else if (kind === 'sprout') {
+      // 巻きの形が読めるよう、渦の面を手前へ向ける。
+      body.rotation.set((Math.random() - 0.5) * 1.2, (Math.random() - 0.5) * 1.2, Math.random() * Math.PI * 2);
     } else body.rotation.set(Math.random() * Math.PI * 2, Math.random() * Math.PI * 2, Math.random() * Math.PI * 2);
     const object = new THREE.Group();
     object.add(body);
@@ -85,7 +99,7 @@ export class HazardField {
     const pips = this.createPips(stats.hp, stats.radius);
     for (const pip of pips) object.add(pip);
 
-    const spinScale = kind === 'miscast' ? 0.9 : kind === 'spill' ? 1.6 : 0.7;
+    const spinScale = kind === 'sprout' ? 0.9 : kind === 'fluff' ? 1.6 : 0.7;
     const hazard: Hazard = {
       id: this.nextId++,
       kind,
@@ -98,11 +112,11 @@ export class HazardField {
       radius: stats.radius,
       flash: 0,
       age: 0,
-      style: HAZARD_STYLE[kind],
       materials,
       pips,
     };
-    if (kind === 'halfMould') hazard.spin.set(0, Math.sign(hazard.spin.y || 1) * (0.4 + Math.random() * 0.5), 0);
+    if (kind === 'sprout') hazard.spin.set(0, 0, Math.sign(hazard.spin.z || 1) * (0.6 + Math.random() * 0.6));
+    if (kind === 'husk') hazard.spin.set(0, 0, Math.sign(hazard.spin.z || 1) * (0.5 + Math.random() * 0.6));
     this.scene.add(object);
     this.hazards.push(hazard);
     this.refreshPips(hazard);
@@ -114,20 +128,19 @@ export class HazardField {
     const pips: THREE.Sprite[] = [];
     const spacing = Math.min(0.38, (radius * 1.7) / Math.max(1, count - 1));
     const y = radius + 0.55;
-    const map = GLOW_TEXTURE();
+    const map = PIP_TEXTURE();
     for (let index = 0; index < count; index += 1) {
       const pip = new THREE.Sprite(
         new THREE.SpriteMaterial({
           map,
           color: PIP_LIVE,
-          blending: THREE.AdditiveBlending,
           depthWrite: false,
           transparent: true,
-          opacity: 0.95,
+          
         }),
       );
       pip.position.set((index - (count - 1) * 0.5) * spacing, y, 0);
-      pip.scale.setScalar(0.42);
+      pip.scale.setScalar(0.3);
       pips.push(pip);
     }
     return pips;
@@ -140,8 +153,7 @@ export class HazardField {
       const pip = hazard.pips[index];
       const filled = index < live;
       pip.material.color.copy(filled ? (critical ? PIP_CRITICAL : PIP_LIVE) : PIP_GONE);
-      pip.material.opacity = filled ? (critical ? 1 : 0.95) : 0.18;
-      pip.material.blending = filled ? THREE.AdditiveBlending : THREE.NormalBlending;
+      pip.material.opacity = filled ? 1 : 0.3;
     }
   }
 
@@ -167,7 +179,7 @@ export class HazardField {
       hazard.flash = Math.max(0, hazard.flash - delta * 10);
       const broken = 1 - Math.max(0, hazard.hp) / hazard.maxHp;
       for (const entry of hazard.materials) {
-        entry.material.color.copy(entry.baseColor).lerp(DAMAGE_COLOR, broken * 0.72);
+        entry.material.color.copy(entry.baseColor).lerp(DAMAGE_COLOR, broken * 0.5);
         entry.material.emissive.copy(entry.baseEmissive).multiplyScalar(entry.baseIntensity).lerp(FLASH_COLOR, Math.max(hazard.flash * 0.35, broken * 0.22));
         entry.material.emissiveIntensity = hazard.flash > 0 ? 1 + hazard.flash * 0.6 : entry.baseIntensity + broken * 0.45;
         if (hazard.flash === 0 && broken === 0) {
@@ -176,7 +188,7 @@ export class HazardField {
         }
       }
       const near = THREE.MathUtils.clamp((hazard.position.z + 110) / 90, 0.15, 1);
-      for (const pip of hazard.pips) pip.scale.setScalar(0.34 + near * 0.12);
+      for (const pip of hazard.pips) pip.scale.setScalar(0.36 - near * 0.06);
     }
   }
 

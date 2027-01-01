@@ -20,7 +20,7 @@ export const GAME_CONFIG = {
   spawnIntervalEnd: 0.5,
   maxHazardsStart: 4,
   maxHazardsEnd: 9,
-  crucibleInterval: 11,
+  nectarInterval: 11,
   itemInterval: 6.5,
   firstItemDelay: 3,
   itemSpawnZ: -120,
@@ -65,11 +65,10 @@ export const ITEM_PRESENTATION: Record<ItemKind, ItemPresentation> = {
 };
 
 /**
- * 宇宙の鋳物場に残されたもの。炉の脈で目を覚まし、最後に鋳られた自機へ寄ってくる。
- * spillは固まった湯のしぶき、closedMouldは二つ合わせの鋳型、halfMouldはその片割れ、
- * miscastは鋳損じの船、crucibleはまだ冷めないるつぼ。
+ * まかれなかった庭に残されたもの。土の代わりを求めて、ただ一つの固い物である自機へ寄ってくる。
+ * fluffは綿毛の種、podは閉じた莢、huskは割れた片莢、sproutは土のないまま巻いた芽、nectarは固まった蜜の玉。
  */
-export type HazardKind = 'spill' | 'halfMould' | 'closedMould' | 'crucible' | 'miscast';
+export type HazardKind = 'fluff' | 'husk' | 'pod' | 'nectar' | 'sprout';
 
 export interface HazardStats {
   hp: number;
@@ -78,9 +77,9 @@ export interface HazardStats {
 }
 
 export const HAZARD_STATS: Record<HazardKind, HazardStats> = {
-  spill: { hp: 2, radius: 1.05, points: 100 },
-  halfMould: { hp: 4, radius: 1.65, points: 200 },
-  closedMould: { hp: 9, radius: 2.6, points: 400 },
-  crucible: { hp: 6, radius: 1.6, points: 500 },
-  miscast: { hp: 5, radius: 1.7, points: 300 },
+  fluff: { hp: 2, radius: 1.05, points: 100 },
+  husk: { hp: 4, radius: 1.65, points: 200 },
+  pod: { hp: 9, radius: 2.6, points: 400 },
+  nectar: { hp: 6, radius: 1.6, points: 500 },
+  sprout: { hp: 5, radius: 1.7, points: 300 },
 };

@@ -1,31 +1,29 @@
 import { describe, expect, it } from 'vitest';
-import { sampleJourney } from './journey';
+import { JOURNEY_STOPS, sampleJourney } from './journey';
 
 describe('sampleJourney', () => {
-  it('starts above the ring plane with the gas giant nearby', () => {
+  it('starts inside the closed bud', () => {
     const look = sampleJourney(0);
-    expect(look.id).toBe('rings');
-    expect(look.destination).toContain('RINGS');
-    expect(look.gasGiant.z).toBeGreaterThan(-600);
-    expect(look.planeOpacity).toBeGreaterThan(0.25);
+    expect(look.id).toBe('leaf');
+    expect(look.destination).toBe('OUTER LEAF / 01');
+    expect(look.open).toBe(0);
   });
 
-  it('passes the ice quench, then a denser drift of broken moulds', () => {
-    expect(sampleJourney(0.28).id).toBe('quench');
-    expect(sampleJourney(0.5).id).toBe('moulds');
-    expect(sampleJourney(0.5).sceneryDensity).toBeGreaterThan(sampleJourney(0.28).sceneryDensity);
+  it('passes every region in order', () => {
+    expect([0, 0.28, 0.5, 0.72, 0.96].map((progress) => sampleJourney(progress).id)).toEqual(['leaf', 'dew', 'pods', 'pollen', 'bloom']);
   });
 
-  it('fills the sky with warm ash before the furnace star', () => {
-    expect(sampleJourney(0.72).id).toBe('ash');
-    expect(sampleJourney(0.72).nebula).toBeGreaterThan(0.7);
-    expect(sampleJourney(0.96).id).toBe('furnace');
-    expect(sampleJourney(0.96).destination).toContain('STAR');
+  it('loosens the bud a little in every region, but never fully before the clear', () => {
+    const opens = JOURNEY_STOPS.map((stop) => sampleJourney(stop.at).open);
+    for (let index = 1; index < opens.length; index += 1) expect(opens[index]).toBeGreaterThan(opens[index - 1]);
+    expect(opens[opens.length - 1]).toBeLessThan(0.5);
   });
 
-  it('sends both planets far behind by the final approach', () => {
-    expect(sampleJourney(1).gasGiant.z).toBeLessThan(sampleJourney(0).gasGiant.z);
-    expect(sampleJourney(1).icePlanet.z).toBeLessThan(sampleJourney(0.28).icePlanet.z);
-    expect(sampleJourney(1).planeOpacity).toBeLessThan(0.15);
+  it('clamps out-of-range progress and mixes colors between regions', () => {
+    expect(sampleJourney(2)).toEqual(sampleJourney(1));
+    expect(sampleJourney(-1)).toEqual(sampleJourney(0));
+    const { thin } = sampleJourney(0.11);
+    expect(thin).not.toBe(JOURNEY_STOPS[0].look.thin);
+    expect(thin).not.toBe(JOURNEY_STOPS[1].look.thin);
   });
 });

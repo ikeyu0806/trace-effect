@@ -1,7 +1,7 @@
 import type { WeaponId } from '../config';
 import { grooveAt, sectionAt, SECONDS_PER_BEAT, SECONDS_PER_STEP, SILENT_GROOVE, STEPS_PER_BAR, stepsToSchedule, stepTime, type GrooveFrame } from './beat';
 
-export type SoundEffect = 'launch' | 'hit' | 'explode' | 'explodeBig' | 'damage' | 'shieldBreak' | 'item' | 'weapon' | 'extend' | 'nova' | 'chime' | 'pour' | 'gameover' | 'clear';
+export type SoundEffect = 'launch' | 'hit' | 'explode' | 'explodeBig' | 'damage' | 'shieldBreak' | 'item' | 'weapon' | 'extend' | 'nova' | 'chime' | 'nectar' | 'gameover' | 'clear';
 
 /** 先読みは、初めて使う武器のshader compileなど約0.3秒の処理落ちでも曲が途切れない長さにする。 */
 const LOOKAHEAD = 0.45;
@@ -247,11 +247,11 @@ export class GameAudio {
         this.noise({ at, length: 0.35, level: 0.3, type: 'highpass', from: 6000, to: 2400, destination: effects });
         melody([88, 83, 76], 0.05, 0.16);
         break;
-      // 鋳損じの船が割れて、鐘のように一度だけ鳴る。音程は鳴っている和音から取る。
+      // 巻いた芽がほどけて、鈴のように一度だけ鳴る。音程は鳴っている和音から取る。
       case 'chime':
         melody([chord.notes[0] + 12, chord.notes[2] + 12], 0.045, 0.2, 0.55);
         break;
-      case 'pour':
+      case 'nectar':
         melody([chord.notes[0] + 12, chord.notes[1] + 12, chord.notes[2] + 12, chord.notes[0] + 24], 0.05, 0.2, 0.5);
         break;
       case 'item':
