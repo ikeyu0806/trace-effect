@@ -165,7 +165,7 @@ export function applyHullSkin(mesh: THREE.Mesh, hullRoot: THREE.Object3D, render
   return uniforms;
 }
 
-/** 推進口の奥。中ほどが明るく、縁は深い青へ沈む。UVのUは縁で1。 */
+/** 割れ目の縁の光の帯。中ほどが明るく、縁は深い青へ沈む。UVのUは縁で1。 */
 export function applyEngineGlow(mesh: THREE.Mesh, throttle: { value: number }): void {
   const material = mesh.material as THREE.MeshStandardMaterial & { defines: Record<string, string> };
   material.defines = { ...material.defines, USE_UV: '' };

@@ -129,8 +129,8 @@
     inline-size: 1.5rem;
     block-size: 1.5rem;
     background: linear-gradient(to bottom, #fff, #a9bbd0);
-    /* 上から見た自機の略図。細い船首、三日月に切れた船尾、三日月の操縦席。 */
-    mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill-rule='evenodd'%3E%3Cpath d='M12 1C15.5 7 18.6 13.5 18.8 22.5C16 18.6 8 18.6 5.2 22.5C5.4 13.5 8.5 7 12 1ZM12 9.4C10 11 9 12.8 8.4 15.6C10.4 13.6 13.6 13.6 15.6 15.6C15 12.8 14 11 12 9.4Z'/%3E%3C/svg%3E") center / contain no-repeat;
+    /* 上から見た自機の略図。尖った船首、深く割れた二つの尾、三日月の操縦席。 */
+    mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill-rule='evenodd'%3E%3Cpath d='M12 1C16 7 19.6 13 18.6 23L16.4 23C15.6 18.5 14 16 12 16C10 16 8.4 18.5 7.6 23L5.4 23C4.4 13 8 7 12 1ZM12 7.2C10.3 8.6 9 10.6 8.2 13.4C10.2 11.5 13.8 11.5 15.8 13.4C15 10.6 13.7 8.6 12 7.2Z'/%3E%3C/svg%3E") center / contain no-repeat;
     filter: drop-shadow(0 0 .35rem rgb(170 205 255 / 70%));
     transition: opacity 220ms ease, transform 220ms ease;
   }
@@ -279,8 +279,8 @@
   .life { inline-size: 1.3rem; block-size: 1.3rem; }
   .destination { font-size: .56rem; letter-spacing: .12em; }
   .hud-score { inset-block-start: 6rem; }
-  /* 白い船体に重なっても、武器名が読めるようにする。 */
-  .weapon { background: rgb(4 9 20 / 72%); }
+  /* 下の端に置くと自機の尾を隠すので、得点と連続撃破の下へ上げる。 */
+  .weapon { inset-block: 9.6rem auto; padding: .5rem .7rem; }
 }
 @media (prefers-reduced-motion: reduce) { button, .life, .progress i { transition: none; } body.is-hit .impact { animation: none; } }
 @media (forced-colors: active) { button, .life { border-color: ButtonText; } .progress, .progress i { background: CanvasText; } }

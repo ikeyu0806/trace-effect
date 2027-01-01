@@ -74,7 +74,7 @@ npm run build
 
 | ファイル | 内容 |
 | --- | --- |
-| `one_pour_ship.glb` | 自機ヒトフキと湯の玉の弾。推進口・弾の出口・航跡のsocketを持つ |
+| `one_pour_ship.glb` | 自機ヒトフキと湯の玉の弾。推進の光・弾の出口・航跡のsocketを持つ |
 | `foundry_remnants.glb` | 頂点色付きの湯のしぶき、片型、合わせ型、鋳損じの船、るつぼ |
 | `trace_pickups.glb` | 効果ごとの記号を持つアイテムemblem9種 |
 

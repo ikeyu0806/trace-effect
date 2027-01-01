@@ -4,7 +4,7 @@ import type { ParticleSystem } from './fx/Particles';
 import { NOISE_GLSL } from './render/glsl';
 import { applyEngineGlow, applyHullSkin, type HullUniforms } from './render/hullSkin';
 
-const FLAME_VERTEX = /* glsl */ `
+const SURFACE_VERTEX = /* glsl */ `
 varying vec2 vUv;
 varying vec3 vNormalView;
 varying vec3 vViewPosition;
@@ -17,7 +17,8 @@ void main() {
 }
 `;
 
-const FLAME_FRAGMENT = /* glsl */ `
+/** UVのUは割れ目の左右、Vは縁で0、後ろの端で1。 */
+const WAKE_FRAGMENT = /* glsl */ `
 uniform float time;
 uniform float throttle;
 uniform vec3 coreColor;
@@ -30,14 +31,45 @@ void main() {
   // 補間の誤差で負になったままpowへ渡さない。
   float along = max(1.0 - vUv.y, 0.0);
   float flicker = fbm(vec3(vUv.x * 6.0, vUv.y * 5.0 - time * 14.0, time * 2.0), 3);
-  float facing = abs(dot(normalize(vNormalView), normalize(vViewPosition)));
-  float body = pow(along, 1.6) * (0.55 + flicker * 0.9);
+  // 真横から見ても消えきらない、薄い膜。
+  float facing = sqrt(abs(dot(normalize(vNormalView), normalize(vViewPosition))));
+  float sides = smoothstep(0.0, 0.22, 0.5 - abs(vUv.x - 0.5));
   // 炉の脈と同じ疎密。後ろへ流れる縞として見せる。
-  float diamonds = 0.45 + 0.55 * pow(max(0.5 + 0.5 * sin(vUv.y * 34.0 - time * 30.0), 0.0), 2.0);
-  vec3 color = mix(edgeColor, coreColor, pow(facing, 2.0) * along);
-  gl_FragColor = vec4(color * body * diamonds * throttle * 1.5 * facing, 1.0);
+  float bands = 0.82 + 0.18 * pow(max(0.5 + 0.5 * sin(vUv.y * 34.0 - time * 30.0), 0.0), 2.0);
+  vec3 color = mix(edgeColor, coreColor, facing * along * along);
+  gl_FragColor = vec4(color * pow(along, 1.6) * (0.55 + flicker * 0.9) * sides * bands * facing * throttle * WAKE_BRIGHTNESS, 1.0);
 }
 `;
+
+/**
+ * 割れ目の形（モデルの座標。後ろが正のz）。blender-worksのship_geometry.pyのNotchと同じ値。
+ * 付け根の位置、二つの尾の先の位置、先での半幅、縁の高さ。
+ */
+const NOTCH = { root: 2.0, tip: 5.6, half: 1.78, height: 0.12 };
+/** 光の膜が流れる長さと明るさ。 */
+const WAKE = { length: 4.4, brightness: 0.85 };
+
+/** 割れ目の縁から始まり、後ろへ流れる一枚の膜。zは長さ1あたり。 */
+function wakeGeometry(): THREE.BufferGeometry {
+  const geometry = new THREE.PlaneGeometry(1, 1, 48, 10);
+  const { position, uv, normal } = geometry.attributes;
+  for (let index = 0; index < position.count; index += 1) {
+    const u = (uv.getX(index) * 2 - 1) * 0.92;
+    const v = 1 - uv.getY(index);
+    // 両端ほど短くし、流れを後ろで束ねる。縁の位置は、長さを変えても動かないよう別に持つ。
+    position.setXYZ(index, u * NOTCH.half * (1 - 0.25 * v), 0, v * (1 - 0.45 * u * u));
+    normal.setXYZ(index, 0, 1, 0);
+    uv.setXY(index, uv.getX(index), v);
+  }
+  const edges = new Float32Array(position.count).map((_, index) => NOTCH.root + (NOTCH.tip - NOTCH.root) * ((uv.getX(index) * 2 - 1) * 0.92) ** 2);
+  geometry.setAttribute('edge', new THREE.BufferAttribute(edges, 1));
+  return geometry;
+}
+
+const WAKE_VERTEX = SURFACE_VERTEX.replace('varying vec2 vUv;', 'attribute float edge;\nuniform float reach;\nvarying vec2 vUv;').replace(
+  'vec4(position, 1.0)',
+  'vec4(position.xy, edge + position.z * reach, 1.0)',
+);
 
 const SHIELD_FRAGMENT = /* glsl */ `
 uniform float time;
@@ -95,15 +127,15 @@ export const GLOW_TEXTURE = (() => {
 })();
 
 /**
- * 自機ヒトフキ（一度の流し込みで鋳られた、継ぎ目のない船）の見た目。三日月の推進口の光、船尾の両端のtrail、
+ * 自機ヒトフキ（一度の流し込みで鋳られた、継ぎ目のない船）の見た目。割れた船尾の縁から流れる光の膜、二つの尾の先のtrail、
  * 船首へ走る線と弾の出口の光、シールド、被弾で戻る熱と点滅を扱う。gameplayの位置はrootを外から動かす。
  */
 export class PlayerShip {
   readonly root = new THREE.Group();
   private readonly model: THREE.Object3D;
-  private readonly flames: THREE.Mesh[] = [];
   private readonly flameUniforms = {
     time: { value: 0 },
+    reach: { value: WAKE.length },
     throttle: { value: 1 },
     coreColor: { value: new THREE.Color(0.78, 0.9, 1.0) },
     edgeColor: { value: new THREE.Color(0.14, 0.4, 1.0) },
@@ -131,7 +163,9 @@ export class PlayerShip {
 
   constructor(model: THREE.Object3D, private readonly scene: THREE.Scene, renderer: THREE.WebGLRenderer) {
     this.model = model;
-    this.model.scale.setScalar(0.62);
+    // 通常の位置で、尾の先と流れる光まで画面に入る大きさと位置。
+    this.model.scale.setScalar(0.56);
+    this.model.position.z = 0.5;
     this.root.add(this.model);
     this.root.add(this.engineLight);
 
@@ -139,38 +173,30 @@ export class PlayerShip {
     this.hull = applyHullSkin(requireMesh(model, 'OnePour.Hull'), hullRoot, renderer);
     applyEngineGlow(requireMesh(model, 'OnePour.Engine'), this.flameUniforms.throttle);
 
-    const flameGeometry = new THREE.ConeGeometry(0.24, 1, 24, 6, true);
-    flameGeometry.translate(0, 0.5, 0);
-    flameGeometry.rotateX(-Math.PI / 2);
-    const innerGeometry = new THREE.ConeGeometry(0.12, 1, 16, 4, true);
-    innerGeometry.translate(0, 0.5, 0);
-    innerGeometry.rotateX(-Math.PI / 2);
-    const flameMaterial = new THREE.ShaderMaterial({
-      vertexShader: FLAME_VERTEX,
-      fragmentShader: FLAME_FRAGMENT,
+    const wakeMaterial = new THREE.ShaderMaterial({
+      vertexShader: WAKE_VERTEX,
+      fragmentShader: WAKE_FRAGMENT,
+      defines: { WAKE_BRIGHTNESS: WAKE.brightness.toFixed(2) },
       uniforms: this.flameUniforms,
       transparent: true,
       blending: THREE.AdditiveBlending,
       depthWrite: false,
       side: THREE.DoubleSide,
     });
-    // 三日月の口の幅いっぱいに、平たく噴く。
+    const wake = wakeGeometry();
+    // 上下にわずかにずらした2枚で、厚みを出す。
+    for (const lift of [-0.05, 0.05]) {
+      const sheet = new THREE.Mesh(wake, wakeMaterial);
+      sheet.position.y = NOTCH.height + lift;
+      sheet.frustumCulled = false;
+      hullRoot.add(sheet);
+    }
     const engine = requireNode(model, 'OnePour.Socket.Engine');
     this.engineSockets.push(engine);
-    for (const [geometry, width, height, length] of [
-      [flameGeometry, 6.4, 1.35, 3.4],
-      [innerGeometry, 8.6, 1.5, 2.2],
-    ] as const) {
-      const flame = new THREE.Mesh(geometry, flameMaterial);
-      flame.scale.set(width, height, length);
-      flame.userData.baseLength = length;
-      engine.add(flame);
-      this.flames.push(flame);
-    }
     const glow = new THREE.Sprite(
       new THREE.SpriteMaterial({ map: GLOW_TEXTURE(), color: 0x8fb8ff, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true }),
     );
-    glow.scale.set(4.6, 1.5, 1);
+    glow.scale.set(2.4, 1, 1);
     engine.add(glow);
     this.engineGlows.push(glow);
 
@@ -185,7 +211,7 @@ export class PlayerShip {
     this.shield = new THREE.Mesh(
       new THREE.SphereGeometry(1, 48, 24),
       new THREE.ShaderMaterial({
-        vertexShader: FLAME_VERTEX,
+        vertexShader: SURFACE_VERTEX,
         fragmentShader: SHIELD_FRAGMENT,
         uniforms: this.shieldUniforms,
         transparent: true,
@@ -194,8 +220,8 @@ export class PlayerShip {
       }),
     );
     // 長い船首まで包むため、中心を前へずらす。
-    this.shield.scale.set(2.35, 1.35, 5.5);
-    this.shield.position.set(0, 0, 0.95);
+    this.shield.scale.set(2.15, 1.25, 4.9);
+    this.shield.position.set(0, 0, 1.4);
     this.shield.visible = false;
     this.root.add(this.shield);
   }
@@ -236,7 +262,7 @@ export class PlayerShip {
           varying float vAlpha;
           varying float vSide;
           // 縁へ向けて消し、ひもではなく淡い筋に見せる。
-          void main() { gl_FragColor = vec4(vec3(0.62, 0.74, 0.95) * vAlpha * 0.2 * pow(max(1.0 - abs(vSide), 0.0), 1.6), 1.0); }
+          void main() { gl_FragColor = vec4(vec3(0.45, 0.66, 1.0) * vAlpha * 0.13 * pow(max(1.0 - abs(vSide), 0.0), 1.6), 1.0); }
         `,
         transparent: true,
         blending: THREE.AdditiveBlending,
@@ -294,9 +320,7 @@ export class PlayerShip {
     this.flameUniforms.coreColor.value.lerp(options.overdrive ? this.overdriveCore : this.normalCore, Math.min(1, delta * 6));
     this.flameUniforms.edgeColor.value.lerp(options.overdrive ? this.overdriveEdge : this.normalEdge, Math.min(1, delta * 6));
     const pulse = 1 + Math.sin(elapsed * 38) * 0.06 + Math.sin(elapsed * 23) * 0.05;
-    for (const flame of this.flames) {
-      flame.scale.z = flame.userData.baseLength * this.flameUniforms.throttle.value * pulse;
-    }
+    this.flameUniforms.reach.value = WAKE.length * this.flameUniforms.throttle.value * pulse;
     for (const glow of this.engineGlows) {
       glow.material.color.copy(this.flameUniforms.edgeColor.value).lerp(this.flameUniforms.coreColor.value, 0.5);
       glow.material.opacity = 0.2 * this.flameUniforms.throttle.value;
@@ -309,7 +333,7 @@ export class PlayerShip {
     this.muzzleGlow.material.color.copy(this.hull.lineColor.value);
     this.muzzleGlow.material.opacity = Math.min(1, lit);
     this.muzzleGlow.scale.setScalar(1.1 + this.hull.shot.value * 1.5);
-    this.engineLight.position.set(0, 0.1, -3.4);
+    this.engineLight.position.set(0, 0.1, -2.2);
     this.engineLight.color.copy(this.flameUniforms.edgeColor.value);
     this.engineLight.intensity = (this.present ? 1.6 : 0) * this.flameUniforms.throttle.value;
 
@@ -328,7 +352,7 @@ export class PlayerShip {
       for (const socket of this.engineSockets) {
         socket.getWorldPosition(this.scratch);
         options.exhaust.spawn({
-          position: this.scratch.clone().add(new THREE.Vector3((Math.random() - 0.5) * 1.6, (Math.random() - 0.5) * 0.15, 0.3)),
+          position: this.scratch.clone().add(new THREE.Vector3((Math.random() - 0.5) * 1.1, (Math.random() - 0.5) * 0.15, 0.3)),
           velocity: new THREE.Vector3((Math.random() - 0.5) * 0.8, (Math.random() - 0.5) * 0.8, options.worldSpeed * 0.9),
           life: 0.35,
           size: 0.32,
