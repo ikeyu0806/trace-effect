@@ -41,27 +41,32 @@ void main() {
 }
 `;
 
-/**
- * 割れ目の形（モデルの座標。後ろが正のz）。blender-worksのship_geometry.pyのNotchと同じ値。
- * 付け根の位置、二つの尾の先の位置、先での半幅、縁の高さ。
- */
-const NOTCH = { root: 2.0, tip: 5.6, half: 1.78, height: 0.12 };
 /** 光の膜が流れる長さと明るさ。 */
 const WAKE = { length: 4.4, brightness: 0.85 };
 
+/** モデルが持つ割れ目の縁の線。左の尾の先から、付け根を通って、右の尾の先へ並ぶ。後ろが正のz。 */
+function readWakeEdge(hullRoot: THREE.Object3D): THREE.Vector3[] {
+  const values: unknown = hullRoot.userData.wake_edge;
+  if (!Array.isArray(values) || values.length < 6 || values.length % 3 !== 0) throw new Error('wake edge not found in ship model');
+  return Array.from({ length: values.length / 3 }, (_, index) => new THREE.Vector3().fromArray(values, index * 3));
+}
+
 /** 割れ目の縁から始まり、後ろへ流れる一枚の膜。zは長さ1あたり。 */
-function wakeGeometry(): THREE.BufferGeometry {
-  const geometry = new THREE.PlaneGeometry(1, 1, 48, 10);
+function wakeGeometry(line: readonly THREE.Vector3[]): THREE.BufferGeometry {
+  const geometry = new THREE.PlaneGeometry(1, 1, line.length - 1, 10);
   const { position, uv, normal } = geometry.attributes;
+  // 縁の位置は、膜の長さを変えても動かないよう別に持つ。
+  const edges = new Float32Array(position.count);
   for (let index = 0; index < position.count; index += 1) {
-    const u = (uv.getX(index) * 2 - 1) * 0.92;
+    const start = line[index % line.length];
+    const u = uv.getX(index) * 2 - 1;
     const v = 1 - uv.getY(index);
-    // 両端ほど短くし、流れを後ろで束ねる。縁の位置は、長さを変えても動かないよう別に持つ。
-    position.setXYZ(index, u * NOTCH.half * (1 - 0.25 * v), 0, v * (1 - 0.45 * u * u));
+    edges[index] = start.z;
+    // 両端ほど短くし、流れを後ろで束ねる。
+    position.setXYZ(index, start.x * (1 - 0.25 * v), start.y, v * (1 - 0.45 * u * u));
     normal.setXYZ(index, 0, 1, 0);
     uv.setXY(index, uv.getX(index), v);
   }
-  const edges = new Float32Array(position.count).map((_, index) => NOTCH.root + (NOTCH.tip - NOTCH.root) * ((uv.getX(index) * 2 - 1) * 0.92) ** 2);
   geometry.setAttribute('edge', new THREE.BufferAttribute(edges, 1));
   return geometry;
 }
@@ -127,7 +132,7 @@ export const GLOW_TEXTURE = (() => {
 })();
 
 /**
- * 自機ヒトフキ（一度の流し込みで鋳られた、継ぎ目のない船）の見た目。割れた船尾の縁から流れる光の膜、二つの尾の先のtrail、
+ * 自機ヒトフキ（一度の流し込みで鋳られた、継ぎ目のない船）の見た目。長い二枚の尾羽の間から流れる光の膜、尾の先のtrail、
  * 船首へ走る線と弾の出口の光、シールド、被弾で戻る熱と点滅を扱う。gameplayの位置はrootを外から動かす。
  */
 export class PlayerShip {
@@ -164,8 +169,8 @@ export class PlayerShip {
   constructor(model: THREE.Object3D, private readonly scene: THREE.Scene, renderer: THREE.WebGLRenderer) {
     this.model = model;
     // 通常の位置で、尾の先と流れる光まで画面に入る大きさと位置。
-    this.model.scale.setScalar(0.56);
-    this.model.position.z = 0.5;
+    this.model.scale.setScalar(0.5);
+    this.model.position.z = 1.0;
     this.root.add(this.model);
     this.root.add(this.engineLight);
 
@@ -183,11 +188,11 @@ export class PlayerShip {
       depthWrite: false,
       side: THREE.DoubleSide,
     });
-    const wake = wakeGeometry();
+    const wake = wakeGeometry(readWakeEdge(hullRoot));
     // 上下にわずかにずらした2枚で、厚みを出す。
     for (const lift of [-0.05, 0.05]) {
       const sheet = new THREE.Mesh(wake, wakeMaterial);
-      sheet.position.y = NOTCH.height + lift;
+      sheet.position.y = lift;
       sheet.frustumCulled = false;
       hullRoot.add(sheet);
     }
@@ -196,7 +201,7 @@ export class PlayerShip {
     const glow = new THREE.Sprite(
       new THREE.SpriteMaterial({ map: GLOW_TEXTURE(), color: 0x8fb8ff, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true }),
     );
-    glow.scale.set(2.4, 1, 1);
+    glow.scale.set(2, 1, 1);
     engine.add(glow);
     this.engineGlows.push(glow);
 
@@ -220,8 +225,8 @@ export class PlayerShip {
       }),
     );
     // 長い船首まで包むため、中心を前へずらす。
-    this.shield.scale.set(2.15, 1.25, 4.9);
-    this.shield.position.set(0, 0, 1.4);
+    this.shield.scale.set(2.15, 1.25, 5);
+    this.shield.position.set(0, 0, 1.35);
     this.shield.visible = false;
     this.root.add(this.shield);
   }
@@ -333,7 +338,7 @@ export class PlayerShip {
     this.muzzleGlow.material.color.copy(this.hull.lineColor.value);
     this.muzzleGlow.material.opacity = Math.min(1, lit);
     this.muzzleGlow.scale.setScalar(1.1 + this.hull.shot.value * 1.5);
-    this.engineLight.position.set(0, 0.1, -2.2);
+    this.engineLight.position.set(0, 0.1, -1.8);
     this.engineLight.color.copy(this.flameUniforms.edgeColor.value);
     this.engineLight.intensity = (this.present ? 1.6 : 0) * this.flameUniforms.throttle.value;
 
@@ -352,7 +357,7 @@ export class PlayerShip {
       for (const socket of this.engineSockets) {
         socket.getWorldPosition(this.scratch);
         options.exhaust.spawn({
-          position: this.scratch.clone().add(new THREE.Vector3((Math.random() - 0.5) * 1.1, (Math.random() - 0.5) * 0.15, 0.3)),
+          position: this.scratch.clone().add(new THREE.Vector3((Math.random() - 0.5) * 0.6, (Math.random() - 0.5) * 0.15, 0.3)),
           velocity: new THREE.Vector3((Math.random() - 0.5) * 0.8, (Math.random() - 0.5) * 0.8, options.worldSpeed * 0.9),
           life: 0.35,
           size: 0.32,

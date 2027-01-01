@@ -59,7 +59,7 @@ interface World {
 
 const SHIP_HOME = new THREE.Vector3(0, -1.65, 0);
 /** 開始前に自機の形を見せる位置。操作説明と重ならない右側の手前に置く。 */
-const SHIP_SHOWCASE = new THREE.Vector3(4.1, 1.75, 4.2);
+const SHIP_SHOWCASE = new THREE.Vector3(4.1, 2.0, 4.2);
 const SHOWCASE_MIN_ASPECT = 1.35;
 // Star Fox / Ace Combatのように、やや高い位置から見下ろしてYとZを画面上で分ける。
 const CAMERA_HOME = new THREE.Vector3(0, 6.5, 13.2);
