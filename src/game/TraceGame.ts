@@ -1,21 +1,28 @@
 import * as THREE from 'three';
 import { loadGameAssets } from './assets';
-import { GAME_CONFIG, HAZARD_STATS, ITEM_PRESENTATION, type HazardKind, type ItemKind, WEAPON_IDS, type WeaponId } from './config';
+import { GAME_CONFIG, HAZARD_STATS, ITEM_PRESENTATION, type HazardKind, ITEM_KINDS, type ItemKind, WEAPON_IDS, type WeaponId } from './config';
 import { SILENT_GROOVE, type GrooveFrame } from './audio/beat';
 import { GameAudio } from './audio/GameAudio';
 import { ClubLasers } from './fx/ClubLasers';
 import { Explosions } from './fx/Explosions';
+import { BossBattle } from './bosses/BossBattle';
+import { STAGGER_TIME, type BossEvent } from './bosses/logic';
+import { BOSS_WRAP } from './bosses/specs';
+import { cinematicShot, passageLight } from './camera';
 import { HazardField, type Hazard } from './Hazards';
+import { renderItemIcons } from './itemIcons';
 import { ItemField } from './ItemField';
-import { sampleJourney, type JourneyLook } from './journey';
+import { stageLook, type JourneyLook } from './journey';
 import { chooseDrop } from './drops';
 import { GLOW_TEXTURE, PlayerShip } from './PlayerShip';
 import { BudBackdrop, LIGHT_DIRECTION, WATER_Y, type WaterBody } from './render/BudBackdrop';
 import { PostProcessing } from './render/PostProcessing';
 import { ThreatMarkers } from './ThreatMarkers';
 import { xShareUrl } from './share';
-import { advanceFlight, collectItem, comboMultiplier, consumeNova, createGameState, flightIntensity, registerCut, resolveCollision, type GameState } from './state';
-import { WeaponSystem } from './WeaponSystem';
+import { inVista, stageAt, stageIntensity, STAGES } from './stages';
+import { advanceFlight, clearBonus, collectItem, comboMultiplier, consumeNova, createGameState, defeatBoss, isContested, registerCut, resolveCollision, retryStage, SEGMENT_TIME, type GameState } from './state';
+import { BOSS_POWER } from './weapons';
+import { WeaponSystem, type WeaponTarget } from './WeaponSystem';
 
 export interface UiElements {
   loading: HTMLElement;
@@ -43,7 +50,21 @@ export interface UiElements {
   endNote: HTMLElement;
   endScore: HTMLElement;
   endKills: HTMLElement;
+  endStage: HTMLElement;
+  retryButton: HTMLButtonElement;
   restartButton: HTMLButtonElement;
+  legend: HTMLElement;
+  weaponIcon: HTMLImageElement;
+  weaponEffect: HTMLElement;
+  boss: HTMLElement;
+  bossName: HTMLElement;
+  bossHint: HTMLElement;
+  card: HTMLElement;
+  cardEyebrow: HTMLElement;
+  cardTitle: HTMLElement;
+  cardLine: HTMLElement;
+  weakMark: HTMLElement;
+  passage: HTMLElement;
   shareButton: HTMLAnchorElement;
   soundButton: HTMLButtonElement;
   status: HTMLElement;
@@ -54,6 +75,7 @@ interface World {
   hazards: HazardField;
   items: ItemField;
   weapons: WeaponSystem;
+  boss: BossBattle;
 }
 
 const SHIP_HOME = new THREE.Vector3(0, -1.65, 0);
@@ -72,6 +94,14 @@ const STAR_BEARING = new THREE.Vector2(0.22, 0.096);
 const BLOOM_DURATION = 4.2;
 /** クリア後に自機が降りる水面の場所。 */
 const LANDING = new THREE.Vector3(0, WATER_Y + 0.75, -11);
+/** ボス戦のあいだの、いつもの視点からの差。高さと引きと、見上げる量と、画角。 */
+const BOSS_VIEW = { lift: 0.4, back: 2.2, look: 3.6, fov: 6 };
+/** 弱点が開いている間に寄る距離。 */
+const OPEN_DOLLY = 1.1;
+/** 見せ場の前に飛来物を止める秒数。出てから自機に届くまでの時間より長くする。 */
+const VISTA_LEAD = 4.6;
+/** 見せ場の終わりより早く出し始める秒数。届くころには、いつもの視点に戻っている。 */
+const VISTA_RESUME = 2;
 const DUST_COUNT = 900;
 const FLASH_HIT = new THREE.Color(1.0, 0.84, 0.6);
 const MAX_PIXEL_RATIO = 1.5;
@@ -86,7 +116,7 @@ export class TraceGame {
   private readonly scene = new THREE.Scene();
   private readonly camera = new THREE.PerspectiveCamera(CAMERA_FOV, 1, 0.1, 2600);
   private readonly clock = new THREE.Clock();
-  private readonly backdrop = new BudBackdrop(sampleJourney(0));
+  private readonly backdrop = new BudBackdrop(stageLook(0, 0));
   private readonly explosions = new Explosions();
   private readonly lasers = new ClubLasers();
   private readonly audio = new GameAudio();
@@ -138,10 +168,16 @@ export class TraceGame {
   private scaleCooldown = 2;
   private readonly scratch = new THREE.Vector3();
   private readonly scratch2 = new THREE.Vector2();
+  private readonly scratch3 = new THREE.Vector3();
   private readonly aimPoint = new THREE.Vector3();
   private cameraFollowX = 0;
   private cameraFollowY = SHIP_HOME.y;
-  private journeyLabel = '';
+  private bossFelled = false;
+  private bossView = 0;
+  private openView = 0;
+  private starDistance = 153;
+  private stageKey = '';
+  private icons: Partial<Record<ItemKind, string>> = {};
 
   constructor(canvas: HTMLCanvasElement, private readonly ui: UiElements) {
     this.threats = new ThreatMarkers(ui.threatMarkers);
@@ -221,11 +257,16 @@ export class TraceGame {
   }
 
   private placeTargetStar(z: number): void {
-    const distance = CAMERA_HOME.z - z;
+    this.starDistance = CAMERA_HOME.z - z;
     // 縦長の画面では、右上のボタンに隠れないよう中央へ寄せる。
     const side = Math.min(STAR_BEARING.x, this.camera.aspect * 0.2);
     this.backdrop.aim(this.scratch2.set(side, STAR_BEARING.y), CAMERA_HOME);
-    this.targetStar.position.set(side * distance, CAMERA_HOME.y + STAR_BEARING.y * distance, z);
+  }
+
+  /** 視点がどこへ動いても、光の粒をつぼみの口の向きに重ねる。 */
+  private followMouth(): void {
+    this.scratch.subVectors(this.backdrop.mouth, this.camera.position).normalize();
+    this.targetStar.position.copy(this.camera.position).addScaledVector(this.scratch, this.starDistance);
   }
 
   private createReticle(): void {
@@ -255,13 +296,17 @@ export class TraceGame {
       const world: World = {
         ship,
         hazards: new HazardField(assets, this.scene),
-        items: new ItemField(assets.itemEmblems, this.scene, this.ui.itemTags),
-        weapons: new WeaponSystem(this.scene, this.explosions, assets.dewdrop, ship, (weapon) => {
+        items: new ItemField(assets.items, this.scene, this.ui.itemTags),
+        weapons: new WeaponSystem(this.scene, this.explosions, assets.vineShot, ship, (weapon) => {
           ship.showShot();
           this.audio.shot(weapon);
         }),
+        boss: new BossBattle(BOSS_WRAP, this.backdrop.paintWorld, GLOW_TEXTURE(), this.scene, this.explosions),
       };
-      await this.prewarm(assets);
+      this.backdrop.addReflected(world.boss.model.mirror);
+      this.icons = renderItemIcons(this.renderer, assets.items);
+      this.buildLegend();
+      await this.prewarm(assets, world);
       this.world = world;
       this.ui.loading.hidden = true;
       this.ui.intro.hidden = false;
@@ -273,10 +318,10 @@ export class TraceGame {
   }
 
   /** 最初の撃破や取得でshader compileの引っかかりが出ないよう、代表物を一度描いておく。 */
-  private async prewarm(assets: Awaited<ReturnType<typeof loadGameAssets>>): Promise<void> {
+  private async prewarm(assets: Awaited<ReturnType<typeof loadGameAssets>>, world: World): Promise<void> {
     const staging = new THREE.Group();
     staging.position.set(0, 0, -40);
-    for (const template of [...Object.values(assets.hazards), ...Object.values(assets.itemEmblems), assets.dewdrop]) {
+    for (const template of [...Object.values(assets.hazards), ...Object.values(assets.items), assets.vineShot, ...world.boss.strikes.samples()]) {
       staging.add(template.clone(true));
     }
     this.scene.add(staging);
@@ -287,7 +332,9 @@ export class TraceGame {
         hidden.push(child);
       }
     });
+    world.boss.model.visible = true;
     await this.renderer.compileAsync(this.scene, this.camera);
+    world.boss.model.visible = false;
     for (const child of hidden) child.visible = false;
     staging.removeFromParent();
   }
@@ -297,9 +344,14 @@ export class TraceGame {
       event.stopPropagation();
       this.start();
     });
+    this.ui.retryButton.addEventListener('click', (event) => {
+      event.stopPropagation();
+      this.reset(retryStage(this.state));
+      this.start();
+    });
     this.ui.restartButton.addEventListener('click', (event) => {
       event.stopPropagation();
-      this.reset();
+      this.reset(createGameState());
       this.start();
     });
     this.ui.soundButton.addEventListener('click', () => {
@@ -311,6 +363,7 @@ export class TraceGame {
     window.addEventListener('pointermove', this.onPointerMove);
     window.addEventListener('pointerdown', this.onPointerDown, { capture: true });
     window.addEventListener('pointerup', this.onPointerUp);
+    window.addEventListener('pointercancel', this.onPointerUp);
     window.addEventListener('contextmenu', (event) => {
       if (this.state.phase === 'playing') event.preventDefault();
     });
@@ -320,7 +373,8 @@ export class TraceGame {
   }
 
   private readonly onPointerMove = (event: PointerEvent): void => {
-    if (this.state.phase !== 'playing') return;
+    if (!event.isPrimary) return;
+    if (!isContested(this.state)) return;
     this.pointerX = THREE.MathUtils.clamp((event.clientX / window.innerWidth) * 2 - 1, -1, 1);
     this.pointerY = THREE.MathUtils.clamp(1 - (event.clientY / window.innerHeight) * 2, -1, 1);
     this.targetX = this.pointerX * GAME_CONFIG.fieldWidth * 0.5;
@@ -329,6 +383,11 @@ export class TraceGame {
 
   private readonly onPointerDown = (event: PointerEvent): void => {
     if (event.target instanceof Node && this.ui.soundButton.contains(event.target)) return;
+    // 指では右クリックが無いので、二本目の指を触れると開花にする。
+    if (!event.isPrimary) {
+      if (this.state.phase === 'playing') this.triggerNova();
+      return;
+    }
     if (event.button === 2) {
       if (this.state.phase === 'playing') this.triggerNova();
       return;
@@ -339,7 +398,8 @@ export class TraceGame {
   };
 
   private readonly onPointerUp = (event: PointerEvent): void => {
-    if (event.button === 0) this.pointerFiring = false;
+    if (!event.isPrimary) return;
+    if (event.button === 0 || event.type === 'pointercancel') this.pointerFiring = false;
     this.audio.unlock();
   };
 
@@ -430,14 +490,51 @@ export class TraceGame {
     this.reticle.visible = true;
     this.audio.setDepth(0);
     this.audio.start();
-    this.ui.status.textContent = 'つぼみの口の光へ向けて飛び立った';
-    this.toast('TO THE OPENING', 0xfff0c8);
+    // 途中のステージから始めるときは、場所を見渡す場面から入る。
+    if (this.state.segment === 'route') this.announceStage();
+    else this.enterSegment(this.world);
     this.clock.getDelta();
     this.updateHud(true);
   }
 
-  private reset(): void {
-    this.state = createGameState();
+  private buildLegend(): void {
+    this.ui.legend.replaceChildren(
+      ...ITEM_KINDS.map((kind) => {
+        const { name, effect, color } = ITEM_PRESENTATION[kind];
+        const row = document.createElement('li');
+        row.style.setProperty('--item-color', `#${new THREE.Color(color).getHexString()}`);
+        const icon = document.createElement('img');
+        icon.src = this.icons[kind] ?? '';
+        icon.alt = '';
+        const label = document.createElement('b');
+        label.textContent = name;
+        const note = document.createElement('span');
+        note.textContent = effect;
+        row.append(icon, label, note);
+        return row;
+      }),
+    );
+  }
+
+  /** 画面の中央に、場所やボスの名前を出す。 */
+  private showCard(eyebrow: string, title: string, line: string): void {
+    this.ui.cardEyebrow.textContent = eyebrow;
+    this.ui.cardTitle.textContent = title;
+    this.ui.cardLine.textContent = line;
+    this.ui.cardLine.hidden = line === '';
+    this.ui.card.classList.remove('is-shown');
+    void this.ui.card.offsetWidth;
+    this.ui.card.classList.add('is-shown');
+  }
+
+  private announceStage(): void {
+    const { name } = stageAt(this.state.stage);
+    this.showCard(`STAGE ${this.state.stage + 1}`, name, '');
+    this.ui.status.textContent = `ステージ${this.state.stage + 1} ${name}`;
+  }
+
+  private reset(state: GameState): void {
+    this.state = state;
     this.spawnTimer = 1.2;
     this.nectarTimer = GAME_CONFIG.nectarInterval * 0.6;
     this.itemTimer = GAME_CONFIG.firstItemDelay;
@@ -445,6 +542,10 @@ export class TraceGame {
     this.approachTime = 0;
     this.bloom = 0;
     this.landingTime = 0;
+    this.bossFelled = false;
+    this.bossView = this.openView = 0;
+    this.ui.card.classList.remove('is-shown');
+    this.ui.toast.classList.remove('is-shown');
     this.worldSpeed = GAME_CONFIG.hazardSpeedStart;
     this.backdrop.setLanding(0, 0, 0);
     this.endDelay = 0;
@@ -462,6 +563,7 @@ export class TraceGame {
       this.world.hazards.clear();
       this.world.items.clear();
       this.world.weapons.clear();
+      this.world.boss.reset();
       this.world.ship.root.position.copy(SHIP_HOME);
       this.world.ship.root.rotation.set(0.04, Math.PI, 0);
       this.world.ship.setVisible(true);
@@ -500,18 +602,27 @@ export class TraceGame {
 
   private updatePlaying(delta: number, elapsed: number, world: World): void {
     const previousLives = this.state.lives;
+    const { segment: previousSegment } = this.state;
     this.state = advanceFlight(this.state, delta);
     if (this.state.phase === 'approach') {
       this.beginApproach(world);
       return;
     }
-    const intensity = flightIntensity(this.state.elapsed);
-    this.worldSpeed = THREE.MathUtils.lerp(GAME_CONFIG.hazardSpeedStart, GAME_CONFIG.hazardSpeedEnd, intensity);
-    this.updateInput(delta);
+    if (this.state.segment !== previousSegment) this.enterSegment(world);
+    const contested = isContested(this.state);
+    const firing = contested && (this.pointerFiring || this.spacePressed);
+    const intensity = stageIntensity(this.state.stage, this.state.elapsed);
+    this.worldSpeed = THREE.MathUtils.damp(this.worldSpeed, this.cruiseSpeed(intensity), 2.4, delta);
+    if (contested) this.updateInput(delta);
+    else {
+      this.targetX = THREE.MathUtils.damp(this.targetX, 0, 2.2, delta);
+      this.targetY = THREE.MathUtils.damp(this.targetY, SHIP_HOME.y + 0.8, 2.2, delta);
+    }
     this.moveShip(delta, elapsed, world.ship);
-    this.spawnHazards(delta, intensity, world);
+    if (this.state.segment === 'route') this.spawnHazards(delta, intensity, world);
     world.hazards.update(delta);
     this.updateNova(delta, world);
+    this.updateBoss(delta, elapsed, world);
     this.checkShipCollisions(world);
 
     this.aimPoint.copy(this.reticle.position);
@@ -522,22 +633,143 @@ export class TraceGame {
         weapon: this.state.weapon,
         level: this.state.weaponLevel,
         overdrive: this.state.overdrive > 0,
-        firing: this.pointerFiring || this.spacePressed,
+        firing: firing && this.state.phase === 'playing',
         aimPoint: this.aimPoint,
-        hazards: world.hazards.hazards,
+        hazards: this.state.segment === 'boss' ? [...world.hazards.hazards, ...world.boss.targets] : world.hazards.hazards,
+        onSweep: this.onSweep,
       },
       this.camera,
       this.onHazardHit,
     );
+    if (this.bossFelled) {
+      this.bossFelled = false;
+      this.state = defeatBoss(this.state, world.boss.spec.points);
+      this.enterSegment(world);
+    }
     this.cullHazards(world);
     const size = this.renderer.getSize(new THREE.Vector2());
     this.threats.update(world.hazards.hazards, world.ship.root.position, GAME_CONFIG.shipHitRadius, this.camera, size.x, size.y);
-    for (const kind of world.items.update(delta, world.ship.root.position, this.camera, size.x, size.y)) this.pickUp(kind, world);
+    for (const kind of world.items.update(delta, world.ship.root.position, this.camera, size.x, size.y)) if (isContested(this.state)) this.pickUp(kind, world);
     if (this.state.lives > previousLives && this.state.phase === 'playing') this.announceExtend(previousLives);
-    this.audio.setLaser(this.state.phase === 'playing' && this.state.weapon === 'laser' && (this.pointerFiring || this.spacePressed));
-    this.audio.setDepth(this.state.depth / GAME_CONFIG.maxDepth);
+    this.audio.setLaser(this.state.phase === 'playing' && this.state.weapon === 'sun' && firing);
+    this.audio.setDepth(this.state.segment === 'boss' ? 0.3 + world.boss.state.phase * 0.35 : this.state.depth / GAME_CONFIG.maxDepth);
     this.updateHud(false);
   }
+
+  private cruiseSpeed(intensity: number): number {
+    switch (this.state.segment) {
+      case 'route':
+        return THREE.MathUtils.lerp(GAME_CONFIG.hazardSpeedStart, GAME_CONFIG.hazardSpeedEnd, intensity);
+      case 'boss':
+        return 15;
+      case 'bossIntro':
+        return 11;
+      case 'bossDown':
+        return 5;
+      case 'depart':
+        return 95;
+      case 'arrive':
+        return 42;
+    }
+  }
+
+  /** 場面が替わった瞬間に一度だけ行うこと。 */
+  private enterSegment(world: World): void {
+    const { segment } = this.state;
+    const contested = isContested(this.state);
+    this.reticle.visible = contested;
+    this.ui.hud.classList.toggle('is-watching', !contested);
+    if (!contested) {
+      world.weapons.clear();
+      world.items.clear();
+      for (const hazard of [...world.hazards.hazards]) this.destroyHazard(hazard, world, false);
+    }
+    switch (segment) {
+      case 'bossIntro':
+        world.boss.reset();
+        this.audio.setTrack('hush');
+        this.audio.effect('bossRise');
+        this.ui.status.textContent = `${world.boss.spec.name}が現れた`;
+        break;
+      case 'boss':
+        this.audio.setTrack('boss');
+        // 戦いの始めに、必ず一つ流す。
+        this.itemTimer = 1.4;
+        break;
+      case 'bossDown':
+        this.audio.setTrack('hush');
+        this.audio.effect('bossDown');
+        this.hitStop = 0.35;
+        this.shake = 1.4;
+        this.showCard('', `${world.boss.spec.name}が、ほどけた`, '');
+        this.ui.status.textContent = `${world.boss.spec.name}を倒した`;
+        break;
+      case 'depart':
+        this.audio.setTrack('hush');
+        this.audio.effect('launch');
+        break;
+      case 'arrive':
+        world.boss.hide();
+        this.announceStage();
+        break;
+      case 'route':
+        this.audio.setTrack('route');
+        this.spawnTimer = 0.4;
+        this.itemTimer = GAME_CONFIG.firstItemDelay;
+        break;
+    }
+    this.updateHud(true);
+  }
+
+  private updateBoss(delta: number, elapsed: number, world: World): void {
+    const { boss, ship } = world;
+    const { segment, segmentTime } = this.state;
+    if (segment === 'bossIntro') {
+      const before = segmentTime - delta;
+      if (before < 2.3 && segmentTime >= 2.3) this.showCard('', boss.spec.name, boss.spec.line);
+      boss.updateIntro(delta, elapsed, segmentTime / SEGMENT_TIME.bossIntro);
+      this.shake = Math.max(this.shake, segmentTime > 0.6 && segmentTime < 3.6 ? 0.55 : 0);
+    } else if (segment === 'boss') {
+      const { events, struck } = boss.updateFight(delta, elapsed, ship.root.position, this.groove.pulse * this.motionScale(), () => this.audio.effect('bossThrow'));
+      this.onBossEvents(events, world);
+      if (struck) this.hitShip(world);
+      this.itemTimer -= delta;
+      if (this.itemTimer <= 0 && this.state.phase === 'playing') {
+        this.spawnItem(world);
+        this.itemTimer = GAME_CONFIG.bossItemInterval;
+      }
+    } else if (segment === 'bossDown') boss.updateDown(delta, elapsed, segmentTime / SEGMENT_TIME.bossDown);
+    else if (segment === 'depart') boss.drift(this.worldSpeed * 0.72 * delta);
+  }
+
+  private onBossEvents(events: readonly BossEvent[], world: World): void {
+    for (const event of events) {
+      if (event.type === 'open') {
+        this.audio.effect('bossOpen');
+        this.explosions.burst(world.boss.model.core, new THREE.Color(1.6, 1.2, 0.5), 50, 15, 0.5, 0.7);
+      } else if (event.type === 'phase') {
+        this.audio.effect('explodeBig');
+        this.hitStop = 0.12;
+        this.shake = Math.min(1.5, this.shake + 0.9);
+        this.toast('葉が離れた', 0xffe0a0);
+      } else if (event.type === 'attack' && event.attack === 'fluff') {
+        const from = world.boss.model.core;
+        for (const side of [-1, 0, 1]) {
+          const to = new THREE.Vector3(world.ship.root.position.x * 0.5 + side * 4.2, THREE.MathUtils.randFloat(GAME_CONFIG.fieldMinY, GAME_CONFIG.fieldMaxY), 0);
+          const start = from.clone().add(new THREE.Vector3(side * 5, 3, 3));
+          world.hazards.spawn('fluff', start, to.sub(start).normalize().multiplyScalar(24));
+        }
+      }
+    }
+  }
+
+  private readonly onSweep = (center: THREE.Vector3, radius: number): void => {
+    if (!this.world || this.state.segment !== 'boss') return;
+    for (const at of this.world.boss.strikes.sweep(center, radius, 2)) {
+      this.explosions.burst(at, new THREE.Color(0.5, 1, 1.6), 12, 8, 0.4, 0.35);
+      this.audio.effect('chime');
+    }
+  };
 
   private updateInput(delta: number): void {
     const axisX = Number(this.keys.has('ArrowRight') || this.keys.has('KeyD')) - Number(this.keys.has('ArrowLeft') || this.keys.has('KeyA'));
@@ -569,6 +801,10 @@ export class TraceGame {
   }
 
   private spawnHazards(delta: number, intensity: number, world: World): void {
+    // 見せ場の間と、道中の終わりでは、画面に残らないよう早めに止める。
+    const { stage, elapsed } = this.state;
+    const quiet = (time: number) => inVista(stage, time) || time >= stageAt(stage).duration;
+    if (quiet(elapsed + VISTA_LEAD) || (inVista(stage, elapsed) && inVista(stage, elapsed + VISTA_RESUME))) return;
     this.spawnTimer -= delta;
     const maxHazards = Math.round(THREE.MathUtils.lerp(GAME_CONFIG.maxHazardsStart, GAME_CONFIG.maxHazardsEnd, intensity));
     if (this.spawnTimer <= 0 && world.hazards.hazards.length < maxHazards) {
@@ -605,7 +841,9 @@ export class TraceGame {
       THREE.MathUtils.randFloat(GAME_CONFIG.fieldMinY + 0.3, GAME_CONFIG.fieldMaxY - 0.3),
       SHIP_HOME.z,
     );
-    const velocity = target.sub(start).normalize().multiplyScalar(this.worldSpeed * GAME_CONFIG.itemSpeedRatio);
+    // ボス戦では、ボスの手前から流す。奥から流すと、葉の中を通って見えなくなる。
+    if (this.state.segment === 'boss') start.z = -36;
+    const velocity = target.sub(start).normalize().multiplyScalar(this.state.segment === 'boss' ? 15 : this.worldSpeed * GAME_CONFIG.itemSpeedRatio);
     world.items.spawn(chooseDrop(this.state, Math.random()), start, velocity);
   }
 
@@ -630,14 +868,27 @@ export class TraceGame {
     world.hazards.spawn(kind, start, velocity);
   }
 
-  private readonly onHazardHit = (hazard: Hazard, damage: number, point: THREE.Vector3): void => {
-    if (!this.world || hazard.hp <= 0) return;
+  private readonly onHazardHit = (target: WeaponTarget, damage: number, point: THREE.Vector3): void => {
+    if (!this.world || target.hp <= 0) return;
+    if (target.id < 0) {
+      if (this.state.segment === 'boss') this.hitBoss(target.id, damage, this.world);
+      return;
+    }
+    const hazard = target as Hazard;
     if (this.world.hazards.damage(hazard, damage)) this.destroyHazard(hazard, this.world, true);
     else {
       this.explosions.impact(point, FLASH_HIT, hazard.velocity, 0.55);
       this.audio.effect('hit');
     }
   };
+
+  private hitBoss(id: number, damage: number, world: World): void {
+    const { events, defeated } = world.boss.damage(id, damage * BOSS_POWER[this.state.weapon]);
+    this.audio.effect('hit');
+    this.onBossEvents(events, world);
+    // 弾を数えている途中で場面を替えると、弾の一覧が消えて壊れる。印だけ付けて、あとで移る。
+    if (defeated) this.bossFelled = true;
+  }
 
   private destroyHazard(hazard: Hazard, world: World, scored: boolean): void {
     hazard.hp = 0;
@@ -676,40 +927,48 @@ export class TraceGame {
       if (hazard.hp <= 0 || Math.abs(hazard.position.z - ship.z) > hazard.radius + 0.8) continue;
       const lateral = Math.hypot(hazard.position.x - ship.x, hazard.position.y - ship.y);
       if (lateral > hazard.radius * 0.85 + GAME_CONFIG.shipHitRadius) continue;
-      const { state, outcome } = resolveCollision(this.state);
-      if (outcome === 'ignored') continue;
-      this.state = state;
+      if (this.state.invulnerable > 0) continue;
       this.destroyHazard(hazard, world, false);
-      if (outcome === 'shieldBroken') {
-        world.ship.flashShield();
-        this.audio.effect('shieldBreak');
-        this.shake = Math.min(1.6, this.shake + 0.6);
-        this.impact = Math.max(this.impact, 0.35);
-        this.toast('SHIELD BREAK', ITEM_PRESENTATION.shield.color);
-        this.ui.status.textContent = '種の薄皮が一度だけ身代わりになった';
-      } else {
-        this.audio.effect(outcome === 'gameover' ? 'gameover' : 'damage');
-        this.shake = 1.6;
-        this.impact = 1;
-        world.ship.stir();
-        this.flashImpact();
-        this.explosions.explode(ship, 0.9, 'ship', new THREE.Vector3(0, 0, 6));
-        if (outcome === 'gameover') {
-          world.ship.setVisible(false);
-          this.explosions.explode(ship, 2.2, 'ship', new THREE.Vector3(0, 0, 4));
-          this.endDelay = 2.2;
-          this.audio.stop(1.6);
-          this.reticle.visible = false;
-          this.releaseInput();
-          this.ui.status.textContent = '種は眠りに戻った';
-        } else {
-          this.toast(`LIFE ×${this.state.lives}`, 0xff4a6a);
-          this.ui.status.textContent = `被弾して芽吹きかけた。残機${this.state.lives}`;
-        }
-      }
-      this.updateHud(true);
+      this.hitShip(world);
       return;
     }
+  }
+
+  /** 自機に当たった。種の皮があれば皮が破れ、無ければ残機が減る。 */
+  private hitShip(world: World): void {
+    const { state, outcome } = resolveCollision(this.state);
+    if (outcome === 'ignored') return;
+    this.state = state;
+    const ship = world.ship.root.position;
+    if (outcome === 'shieldBroken') {
+      world.ship.flashShield();
+      this.audio.effect('shieldBreak');
+      this.shake = Math.min(1.6, this.shake + 0.6);
+      this.impact = Math.max(this.impact, 0.35);
+      this.toast('種の皮が破れた', ITEM_PRESENTATION.skin.color);
+      this.ui.status.textContent = '種の皮が一度だけ身代わりになった';
+    } else {
+      this.audio.effect(outcome === 'gameover' ? 'gameover' : 'damage');
+      this.shake = 1.6;
+      this.impact = 1;
+      world.ship.stir();
+      this.flashImpact();
+      this.explosions.explode(ship, 0.9, 'ship', new THREE.Vector3(0, 0, 6));
+      if (outcome === 'gameover') {
+        world.ship.setVisible(false);
+        world.boss.strikes.clear();
+        this.explosions.explode(ship, 2.2, 'ship', new THREE.Vector3(0, 0, 4));
+        this.endDelay = 2.2;
+        this.audio.stop(1.6);
+        this.reticle.visible = false;
+        this.releaseInput();
+        this.ui.status.textContent = '種は眠りに戻った';
+      } else {
+        this.toast(`残機 ${this.state.lives}`, 0xff4a6a);
+        this.ui.status.textContent = `被弾して芽吹きかけた。残機${this.state.lives}`;
+      }
+    }
+    this.updateHud(true);
   }
 
   private pickUp(kind: ItemKind, world: World): void {
@@ -720,23 +979,24 @@ export class TraceGame {
     const position = world.ship.root.position;
     this.explosions.burst(position, color.clone().multiplyScalar(2), 40, 14, 0.5, 0.6);
     this.explosions.ring(position, 1, 9, 0.45, color);
-    let text = presentation.label;
+    world.items.showPickup(kind, position);
+    let text = `${presentation.name}　${presentation.effect}`;
     if ((WEAPON_IDS as readonly string[]).includes(kind)) {
-      text = before.weapon === kind && before.weaponLevel >= GAME_CONFIG.maxWeaponLevel ? `${presentation.label} MAX +1000` : `${presentation.label} LV${this.state.weaponLevel}`;
+      text = before.weapon === kind && before.weaponLevel >= GAME_CONFIG.maxWeaponLevel ? `${presentation.name} 最大 +1000` : `${presentation.name} LV${this.state.weaponLevel}`;
     } else if (this.state.score > before.score && this.state.lives === before.lives) {
-      text = `${presentation.label} +${this.state.score - before.score}`;
+      text = `${presentation.name} +${this.state.score - before.score}`;
     }
     this.audio.effect((WEAPON_IDS as readonly string[]).includes(kind) ? 'weapon' : 'item');
     this.toast(text, presentation.color);
-    this.ui.status.textContent = `${presentation.label}を取得`;
-    if (this.state.lives > before.lives && kind !== 'life') this.announceExtend(before.lives);
+    this.ui.status.textContent = `${presentation.name}を取得`;
+    if (this.state.lives > before.lives && kind !== 'bulb') this.announceExtend(before.lives);
     this.updateHud(true);
   }
 
   private announceExtend(previousLives: number): void {
     if (this.state.lives <= previousLives) return;
     this.audio.effect('extend');
-    this.toast('EXTEND', ITEM_PRESENTATION.life.color);
+    this.toast('残機が増えた', ITEM_PRESENTATION.bulb.color);
     this.ui.status.textContent = `残機が増えた。残機${this.state.lives}`;
   }
 
@@ -750,16 +1010,21 @@ export class TraceGame {
     this.novaFlash = 1;
     this.audio.effect('nova');
     this.shake = 1.4;
-    const red = new THREE.Color(ITEM_PRESENTATION.nova.color).multiplyScalar(2);
+    const red = new THREE.Color(ITEM_PRESENTATION.bloom.color).multiplyScalar(2);
     this.explosions.ring(this.novaOrigin, 2, 70, 0.9, red);
     this.explosions.ring(this.novaOrigin, 1, 40, 0.6, new THREE.Color(2, 2, 2));
     this.explosions.burst(this.novaOrigin, red, 160, 40, 0.6, 0.9);
-    this.toast('NOVA', ITEM_PRESENTATION.nova.color);
-    this.ui.status.textContent = 'NOVAで周囲を一掃';
+    this.toast('開花', ITEM_PRESENTATION.bloom.color);
+    this.ui.status.textContent = '開花で周囲を一掃';
+    if (this.state.segment === 'boss') {
+      const { events, defeated } = this.world.boss.bloom();
+      this.onBossEvents(events, this.world);
+      if (defeated) this.bossFelled = true;
+    }
     this.updateHud(true);
   }
 
-  /** NOVAの衝撃波は速さ140で広がり、届いたものから順に破壊する。 */
+  /** 開花の光は速さ140で広がり、届いたものから順に破壊する。 */
   private updateNova(delta: number, world: World): void {
     if (this.novaRadius === null) return;
     this.novaRadius += delta * 140;
@@ -777,7 +1042,7 @@ export class TraceGame {
     this.reticle.visible = false;
     this.ui.status.textContent = 'つぼみが開きはじめた';
     this.ui.hud.classList.add('is-approaching');
-    this.toast('IN BLOOM', 0xfff1bf);
+    this.showCard('', 'つぼみが、開く', '');
   }
 
   /** 花びらが倒れて外の空が見える。自機は中央へ戻り、光の正面を飛ぶ。 */
@@ -809,7 +1074,7 @@ export class TraceGame {
 
   private finish(completed: boolean): void {
     if (completed) {
-      const bonus = this.state.lives * 3000;
+      const bonus = clearBonus(this.state);
       this.state = { ...this.state, phase: 'complete', score: this.state.score + bonus };
       this.audio.effect('clear');
       this.audio.stop(1.6);
@@ -824,11 +1089,14 @@ export class TraceGame {
     this.ui.endNote.textContent = completed ? 'つぼみが開いた。落ちた所が、いちばん良い場所だった。' : '種は土を知らないまま、眠りに戻った。';
     this.ui.endScore.textContent = this.state.score.toLocaleString('en-US');
     this.ui.endKills.textContent = `${this.state.kills}`;
+    this.ui.endStage.textContent = `${this.state.stage + 1}`;
+    this.ui.retryButton.hidden = completed;
+    this.ui.restartButton.textContent = completed ? 'もう一度' : '最初から';
     this.ui.shareButton.href = xShareUrl(
-      { score: this.state.score, kills: this.state.kills, completed },
+      { score: this.state.score, kills: this.state.kills, completed, stage: this.state.stage + 1, retries: this.state.retries },
       `${window.location.origin}${window.location.pathname}`,
     );
-    this.ui.restartButton.focus();
+    (completed ? this.ui.restartButton : this.ui.retryButton).focus();
   }
 
   private flashImpact(): void {
@@ -843,9 +1111,10 @@ export class TraceGame {
     const state = this.state;
     const ui = this.ui;
     ui.score.textContent = state.score.toLocaleString('en-US');
-    ui.progress.style.setProperty('--flight-progress', `${state.elapsed / GAME_CONFIG.flightDuration}`);
+    ui.progress.style.setProperty('--flight-progress', `${state.elapsed / stageAt(state.stage).duration}`);
     ui.overdrive.hidden = state.overdrive <= 0;
     if (state.overdrive > 0) ui.overdrive.style.setProperty('--overdrive', `${state.overdrive / GAME_CONFIG.overdriveDuration}`);
+    this.updateBossHud();
     const multiplier = comboMultiplier(state.combo);
     const key = [state.lives, state.shield, state.novaStock, state.weapon, state.weaponLevel, state.combo, multiplier].join('|');
     if (!force && key === this.hudKey) return;
@@ -854,14 +1123,41 @@ export class TraceGame {
     ui.lives.setAttribute('aria-label', `残機 ${state.lives}`);
     ui.shield.hidden = !state.shield;
     ui.nova.innerHTML = Array.from({ length: GAME_CONFIG.maxNovaStock }, (_, index) => `<i class="${index >= state.novaStock ? 'is-empty' : ''}"></i>`).join('');
-    ui.nova.setAttribute('aria-label', `NOVA ${state.novaStock}`);
+    ui.nova.setAttribute('aria-label', `開花 ${state.novaStock}`);
     const presentation = ITEM_PRESENTATION[state.weapon as WeaponId];
     ui.weapon.style.setProperty('--item-color', `#${new THREE.Color(presentation.color).getHexString()}`);
-    ui.weaponName.textContent = presentation.label;
+    ui.weaponName.textContent = presentation.name;
+    ui.weaponEffect.textContent = presentation.effect;
+    ui.weaponIcon.src = this.icons[state.weapon] ?? '';
     ui.weaponLevel.innerHTML = Array.from({ length: GAME_CONFIG.maxWeaponLevel }, (_, index) => `<i class="${index >= state.weaponLevel ? 'is-empty' : ''}"></i>`).join('');
     ui.weaponLevel.setAttribute('aria-label', `LV ${state.weaponLevel}`);
     ui.combo.hidden = state.combo < 2;
-    ui.combo.textContent = `${state.combo} CHAIN  ×${multiplier.toFixed(1)}`;
+    ui.combo.textContent = `${state.combo} 連続  ×${multiplier.toFixed(1)}`;
+  }
+
+  /** ボスの体力と、いま何を撃てばよいかを出す。弱点が開いている間は、灯を金の輪で囲む。 */
+  private updateBossHud(): void {
+    const { boss, bossName, bossHint, weakMark } = this.ui;
+    const battle = this.world?.boss;
+    const shown = this.state.segment === 'boss' && battle !== undefined;
+    boss.hidden = !shown;
+    weakMark.hidden = !shown || !battle.exposed;
+    if (!shown) return;
+    const { state, spec } = battle;
+    bossName.textContent = spec.name;
+    boss.style.setProperty('--hp', `${state.hp / spec.hp}`);
+    boss.style.setProperty('--loosened', `${battle.exposed ? 1 : Math.min(1, state.loosened / spec.phases[state.phase].guard)}`);
+    boss.dataset.posture = battle.exposed ? 'open' : state.posture;
+    bossHint.textContent = battle.exposed ? '中の灯を撃つ' : state.posture === 'stagger' ? '葉が離れた' : '葉を撃つと、早く開く';
+    if (weakMark.hidden) return;
+    const { width, height } = this.renderer.getSize(new THREE.Vector2());
+    const center = this.scratch.copy(battle.model.core).project(this.camera);
+    const x = (center.x * 0.5 + 0.5) * width;
+    const y = (-center.y * 0.5 + 0.5) * height;
+    const top = this.scratch.copy(battle.model.core).setY(battle.model.core.y + battle.model.coreRadius).project(this.camera);
+    weakMark.style.setProperty('--size', `${Math.max(46, (y - (-top.y * 0.5 + 0.5) * height) * 2.3).toFixed(1)}px`);
+    // transformで動かすと、脈のscaleが位置にも掛かってずれる。
+    weakMark.style.translate = `calc(${x.toFixed(1)}px - 50%) calc(${y.toFixed(1)}px - 50%)`;
   }
 
   private applyJourney(look: JourneyLook): void {
@@ -874,9 +1170,11 @@ export class TraceGame {
     this.bounceLight.color.setHex(look.bounceColor);
     this.bounceLight.intensity = look.bounceIntensity;
     this.renderer.toneMappingExposure = look.exposure + this.bloom * 0.06;
-    if (look.destination !== this.journeyLabel) {
-      this.journeyLabel = look.destination;
-      this.ui.destination.textContent = look.destination;
+    const { stage } = this.state;
+    const key = `${stage}`;
+    if (key !== this.stageKey) {
+      this.stageKey = key;
+      this.ui.destination.textContent = `STAGE ${stage + 1} / ${STAGES.length}　${stageAt(stage).name}`;
     }
   }
 
@@ -931,10 +1229,32 @@ export class TraceGame {
       CAMERA_TARGET.y + lift * 0.72 + this.bloom * 1.9,
       CAMERA_TARGET.z,
     );
+    const fighting = this.state.segment === 'boss' && (this.state.phase === 'playing' || this.state.phase === 'gameover');
+    const facing = fighting || (this.state.phase === 'playing' && this.state.segment === 'bossIntro');
+    this.bossView = THREE.MathUtils.damp(this.bossView, facing ? 1 : 0, 2.5, delta);
+    this.openView = THREE.MathUtils.damp(this.openView, fighting && this.world?.boss.exposed ? 1 : 0, 3, delta);
+    this.camera.position.y += this.bossView * BOSS_VIEW.lift;
+    this.camera.position.z += this.bossView * BOSS_VIEW.back - this.openView * OPEN_DOLLY * motion;
+    this.scratch.y += this.bossView * BOSS_VIEW.look;
+    let fov = CAMERA_FOV + this.bossView * BOSS_VIEW.fov - this.openView * 1.5 * motion - beat * 0.9;
+    const shot = this.state.phase === 'playing' && !this.reducedMotion.matches ? this.currentShot(ship) : null;
+    if (shot) {
+      const keep = this.scratch3.set(...shot.position);
+      this.camera.position.lerp(keep, shot.weight);
+      this.scratch.lerp(keep.set(...shot.target), shot.weight);
+      fov = THREE.MathUtils.lerp(fov, shot.fov, shot.weight);
+    }
     this.camera.lookAt(this.scratch);
     this.camera.rotateZ(-(this.world?.ship.root.rotation.z ?? 0) * 0.06 + Math.sin(elapsed * 0.4) * 0.004 + (this.groove.index % 2 === 0 ? 1 : -1) * beat * 0.007);
-    this.camera.fov = CAMERA_FOV - beat * 0.9;
+    this.camera.fov = fov;
     this.camera.updateProjectionMatrix();
+    this.followMouth();
+    this.ui.passage.style.opacity = passageLight(this.state).toFixed(3);
+  }
+
+  private currentShot(ship: THREE.Vector3): ReturnType<typeof cinematicShot> {
+    const boss = this.world?.boss.state;
+    return cinematicShot(this.state, ship, { staggerTime: boss?.posture === 'stagger' ? boss.postureTime : null, staggerLength: STAGGER_TIME });
   }
 
   private motionScale(): number {
@@ -962,7 +1282,7 @@ export class TraceGame {
     const world = this.world;
     const phase = this.state.phase;
     const paused = phase === 'paused';
-    const look = sampleJourney(phase === 'ready' ? 0 : flightIntensity(this.state.elapsed));
+    const look = stageLook(this.state.stage, this.state.elapsed / stageAt(this.state.stage).duration);
     this.applyJourney(look);
     if (phase !== 'playing' && !paused) this.threats.clear();
     if (!paused) {
@@ -971,6 +1291,7 @@ export class TraceGame {
       else if (world && phase === 'gameover') {
         world.hazards.update(delta);
         this.cullHazards(world);
+        world.items.clear();
         if (this.endDelay > 0) {
           this.endDelay -= delta;
           if (this.endDelay <= 0) this.finish(false);
@@ -978,12 +1299,12 @@ export class TraceGame {
       }
       if (world) {
         world.ship.update(delta, elapsed, {
-          throttle: phase === 'complete' ? 0.3 : 1 + Math.min(0.4, Math.abs(this.shipVelocityX) * 0.03) + (phase === 'approach' ? 0.3 : 0),
+          throttle: phase === 'complete' ? 0.3 : 1 + Math.min(0.4, Math.abs(this.shipVelocityX) * 0.03) + (phase === 'approach' || this.state.segment === 'depart' ? 0.3 : 0),
           overdrive: this.state.overdrive > 0,
           invulnerable: this.state.invulnerable > 0 && phase === 'playing',
           pulse: this.groove.pulse * this.motionScale(),
           weaponColor: ITEM_PRESENTATION[this.state.weapon].color,
-          firing: this.state.weapon === 'laser' && phase === 'playing' && (this.pointerFiring || this.spacePressed),
+          firing: this.state.weapon === 'sun' && isContested(this.state) && (this.pointerFiring || this.spacePressed),
           worldSpeed: this.worldSpeed,
           camera: this.camera,
           exhaust: this.explosions.glow,
@@ -999,11 +1320,12 @@ export class TraceGame {
       this.reticle.rotation.z = elapsed * 0.6;
       if (phase === 'complete' && world) this.updateLanding(delta, world);
       else if (phase !== 'approach') {
-        this.placeTargetStar(THREE.MathUtils.lerp(-140, -70, flightIntensity(this.state.elapsed)));
+        this.placeTargetStar(THREE.MathUtils.lerp(-140, -70, stageIntensity(this.state.stage, this.state.elapsed)));
         // つぼみが開こうとして押す脈。拍で膨らませる。
         const swell = 1 + this.groove.pulse * this.motionScale() * 0.45;
-        this.targetStar.scale.setScalar(THREE.MathUtils.lerp(1, 2.2, flightIntensity(this.state.elapsed)) * swell);
+        this.targetStar.scale.setScalar(THREE.MathUtils.lerp(1, 2.2, stageIntensity(this.state.stage, this.state.elapsed)) * swell);
       }
+      world?.items.updatePickups(delta, world.ship.root.position);
       this.explosions.update(delta, this.camera);
       this.updateDust(delta, look);
       this.updateCamera(rawDelta, elapsed);

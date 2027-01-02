@@ -20,5 +20,4 @@ import_model() {
 # 自機はモデル側の名前のままだと世界観と合わないので、取り込むときにゲームの名前へ替える。
 import_model one_pour_ship last_seed_ship
 node "$HERE/rename-nodes.mjs" "$DESTINATION/last_seed_ship.glb" last_seed_ship OnePour.Bead=LastSeed.Dewdrop OnePour=LastSeed
-import_model trace_pickups trace_pickups
 ls -la "$DESTINATION"

@@ -2,27 +2,15 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { HAZARD_SHAPES } from './hazardShapes';
+import { buildItem, buildVineShot } from './itemShapes';
 import { ITEM_KINDS, type HazardKind, type ItemKind } from './config';
 
 export interface GameAssets {
   ship: THREE.Object3D;
   hazards: Record<HazardKind, THREE.Object3D>;
-  itemEmblems: Record<ItemKind, THREE.Object3D>;
-  dewdrop: THREE.Object3D;
+  items: Record<ItemKind, THREE.Object3D>;
+  vineShot: THREE.Object3D;
 }
-
-/** アイテム種別ごとのemblem model（blender-works trace_pickups）。 */
-const EMBLEM_NODES: Record<ItemKind, string> = {
-  spread: 'EmblemSpread',
-  homing: 'EmblemHoming',
-  laser: 'EmblemLaser',
-  wave: 'EmblemWave',
-  chain: 'EmblemThunder',
-  shield: 'EmblemShield',
-  life: 'EmblemLife',
-  nova: 'EmblemNova',
-  overdrive: 'EmblemOverdrive',
-};
 
 /** GLTFLoaderはnode名から「.」などを除くため、比較は英数字だけで行う。 */
 export function normalizeName(name: string): string {
@@ -80,27 +68,15 @@ function prepareMaterials(root: THREE.Object3D, environmentIntensity: number): v
 export async function loadGameAssets(onProgress: (ratio: number) => void): Promise<GameAssets> {
   const loader = new GLTFLoader();
   loader.setMeshoptDecoder(MeshoptDecoder);
-  const files = ['last_seed_ship', 'trace_pickups'] as const;
-  let loaded = 0;
-  const [shipGltf, pickupGltf] = await Promise.all(
-    files.map(async (file) => {
-      const gltf = await loader.loadAsync(`/models/${file}.glb`);
-      loaded += 1;
-      onProgress(loaded / files.length);
-      return gltf;
-    }),
-  );
-
-  const ship = shipGltf.scene;
+  const ship = (await loader.loadAsync('/models/last_seed_ship.glb', (event) => onProgress(event.total ? Math.min(1, event.loaded / event.total) : 0.5))).scene;
+  onProgress(1);
   prepareMaterials(ship, 1.1);
-  prepareMaterials(pickupGltf.scene, 1);
 
   const hazards = Object.fromEntries(Object.entries(HAZARD_SHAPES).map(([kind, build]) => [kind, centeredTemplate(build())])) as Record<HazardKind, THREE.Object3D>;
-  const itemEmblems = Object.fromEntries(
-    ITEM_KINDS.map((kind) => [kind, detachTemplate(requireNode(pickupGltf.scene, `Pickups.${EMBLEM_NODES[kind]}`))]),
-  ) as Record<ItemKind, THREE.Object3D>;
-  const dewdrop = detachTemplate(requireNode(ship, 'LastSeed.Dewdrop'));
-  return { ship, hazards, itemEmblems, dewdrop };
+  const items = Object.fromEntries(ITEM_KINDS.map((kind) => [kind, buildItem(kind) as THREE.Object3D])) as Record<ItemKind, THREE.Object3D>;
+  // 自機のmodelに入っている見本の雫は、使わないので外す。
+  detachTemplate(requireNode(ship, 'LastSeed.Dewdrop'));
+  return { ship, hazards, items, vineShot: buildVineShot() };
 }
 
 /** templateを複製し、点滅などで個別に変えるためMaterialも複製する。 */

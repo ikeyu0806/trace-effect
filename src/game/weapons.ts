@@ -10,32 +10,48 @@ export interface WeaponLevelSpec {
 }
 
 export const WEAPON_SPECS: Record<WeaponId, readonly WeaponLevelSpec[]> = {
-  spread: [
+  pollen: [
     { interval: 0.15, damage: 1, count: 5, width: 0.75, range: 0 },
     { interval: 0.13, damage: 1, count: 7, width: 0.95, range: 0 },
     { interval: 0.11, damage: 1.2, count: 9, width: 1.15, range: 0 },
   ],
-  homing: [
-    { interval: 0.42, damage: 2.2, count: 2, width: 0, range: 0 },
-    { interval: 0.36, damage: 2.4, count: 3, width: 0, range: 0 },
-    { interval: 0.3, damage: 2.6, count: 4, width: 0, range: 0 },
+  vine: [
+    { interval: 0.42, damage: 2.6, count: 2, width: 0, range: 0 },
+    { interval: 0.36, damage: 2.7, count: 3, width: 0, range: 0 },
+    { interval: 0.3, damage: 2.8, count: 4, width: 0, range: 0 },
   ],
-  laser: [
-    { interval: 0.05, damage: 10, count: 1, width: 0.28, range: 120 },
-    { interval: 0.05, damage: 14, count: 1, width: 0.42, range: 120 },
-    { interval: 0.05, damage: 19, count: 1, width: 0.6, range: 120 },
+  sun: [
+    { interval: 0.05, damage: 9, count: 1, width: 0.28, range: 120 },
+    { interval: 0.05, damage: 12, count: 1, width: 0.42, range: 120 },
+    { interval: 0.05, damage: 16, count: 1, width: 0.6, range: 120 },
   ],
-  wave: [
-    { interval: 0.34, damage: 2, count: 1, width: 3.4, range: 0 },
-    { interval: 0.29, damage: 2.4, count: 1, width: 4.4, range: 0 },
-    { interval: 0.24, damage: 2.8, count: 1, width: 5.6, range: 0 },
+  ripple: [
+    { interval: 0.34, damage: 4, count: 1, width: 3.4, range: 0 },
+    { interval: 0.29, damage: 4.8, count: 1, width: 4.4, range: 0 },
+    { interval: 0.24, damage: 5.6, count: 1, width: 5.6, range: 0 },
   ],
-  chain: [
-    { interval: 0.2, damage: 1.6, count: 2, width: 0, range: 18 },
-    { interval: 0.17, damage: 1.8, count: 3, width: 0, range: 20 },
-    { interval: 0.14, damage: 2, count: 5, width: 0, range: 22 },
+  root: [
+    { interval: 0.2, damage: 1.9, count: 2, width: 0, range: 18 },
+    { interval: 0.17, damage: 2, count: 3, width: 0, range: 20 },
+    { interval: 0.14, damage: 2.1, count: 5, width: 0, range: 22 },
   ],
 };
+
+/**
+ * ボス1体へ当てたときの効き目。大きな的には、広がる花粉が全部当たってしまうので抑え、
+ * 一度に一つずつ当てる武器を少し足す。どの武器でも、倒すまでの時間が大きく離れないようにする。
+ */
+export const BOSS_POWER: Record<WeaponId, number> = { pollen: 0.5, vine: 1, sun: 0.95, ripple: 1.15, root: 1.3 };
+
+/** 日ざしを同じ物へ当て続けたときの強さ。1.2秒で2倍まで上がる。 */
+export function sunFocus(seconds: number): number {
+  return 1 + Math.min(1, Math.max(0, seconds) / 1.2);
+}
+
+/** つなぐ相手が足りない根は、残りの分だけ同じ相手へ深く張る。 */
+export function rootDepth(links: number, linked: number): number {
+  return linked === 0 ? 0 : 1 + (Math.max(0, links - linked) * 0.4) / linked;
+}
 
 export function weaponSpec(weapon: WeaponId, level: number): WeaponLevelSpec {
   const levels = WEAPON_SPECS[weapon];
@@ -130,7 +146,7 @@ export function buildChain<T extends Targetable>(
   return chain;
 }
 
-/** 点から線分までの距離。ビームとWAVE ringの当たりに使う。 */
+/** 点から線分までの距離。日ざしと波紋の当たりに使う。 */
 export function distanceToSegment(point: THREE.Vector3, start: THREE.Vector3, end: THREE.Vector3): number {
   const segment = end.clone().sub(start);
   const lengthSquared = segment.lengthSq();

@@ -1,14 +1,23 @@
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { calculateShotVelocity, segmentIntersectsSphere } from './aiming';
 import { GAME_CONFIG, ITEM_PRESENTATION, type WeaponId } from './config';
 import type { Explosions } from './fx/Explosions';
-import { lightningPath, writeRibbon } from './fx/Ribbon';
-import type { Hazard } from './Hazards';
+import { rootPath, writeRibbon } from './fx/Ribbon';
 import type { PlayerShip } from './PlayerShip';
 import { GLOW_TEXTURE } from './PlayerShip';
-import { buildChain, createSpreadTargets, distanceToSegment, nearestTarget, steerTowards, weaponSpec } from './weapons';
+import { buildChain, createSpreadTargets, distanceToSegment, nearestTarget, rootDepth, steerTowards, sunFocus, weaponSpec } from './weapons';
 
-export type HitHandler = (hazard: Hazard, damage: number, point: THREE.Vector3) => void;
+/** 弾が当たる球。飛来物と、ボスの弱点や葉が、この形で渡ってくる。 */
+export interface WeaponTarget {
+  id: number;
+  position: THREE.Vector3;
+  velocity: THREE.Vector3;
+  radius: number;
+  hp: number;
+}
+
+export type HitHandler = (target: WeaponTarget, damage: number, point: THREE.Vector3) => void;
 
 export interface WeaponFrame {
   weapon: WeaponId;
@@ -16,7 +25,9 @@ export interface WeaponFrame {
   overdrive: boolean;
   firing: boolean;
   aimPoint: THREE.Vector3;
-  hazards: readonly Hazard[];
+  hazards: readonly WeaponTarget[];
+  /** 波紋が通った場所。範囲の中を飛ぶ実を消す。 */
+  onSweep: (center: THREE.Vector3, radius: number) => void;
 }
 
 interface Bolt {
@@ -31,6 +42,8 @@ interface Missile {
   targetId: number | null;
   age: number;
   damage: number;
+  trail: THREE.Vector3[];
+  vine: THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>;
 }
 
 interface WaveRing {
@@ -43,9 +56,10 @@ interface WaveRing {
   hit: Set<number>;
 }
 
-interface Bolt3D {
-  core: THREE.Mesh;
-  glow: THREE.Mesh;
+interface RootStrand {
+  core: THREE.Group;
+  glow: THREE.Group;
+  face: THREE.MeshBasicMaterial;
   age: number;
   life: number;
 }
@@ -77,36 +91,31 @@ void main() {
 }
 `;
 
-const LIGHTNING_FRAGMENT = /* glsl */ `
-uniform vec3 color;
-uniform float opacity;
-void main() { gl_FragColor = vec4(color * opacity, 1.0); }
-`;
-
-const LIGHTNING_VERTEX = /* glsl */ `
-void main() { gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }
-`;
-
 function hdr(hex: number, gain: number): THREE.Color {
   return new THREE.Color(hex).multiplyScalar(gain);
 }
 
-/** 武器ごとの弾・ビーム・波・雷の生成と命中判定。命中の結果処理はゲーム側へ渡す。 */
+/** 武器ごとの弾（花粉、つる、日ざし、波紋、根）の生成と命中判定。命中の結果処理はゲーム側へ渡す。 */
 export class WeaponSystem {
   private readonly bolts: Bolt[] = [];
   private readonly missiles: Missile[] = [];
   private readonly waves: WaveRing[] = [];
-  private readonly lightning: Bolt3D[] = [];
+  private readonly roots: RootStrand[] = [];
   private cooldown = 0;
   private muzzleToggle = 0;
   private laserTick = 0;
+  private focusId: number | null = null;
+  private focusTime = 0;
+  private readonly vineMaterial = new THREE.MeshBasicMaterial({ color: hdr(0x2fc765, 0.9), side: THREE.DoubleSide });
+  private readonly rootSheath = new THREE.MeshBasicMaterial({ color: 0x4a2a1c, side: THREE.DoubleSide });
   private readonly boltGeometry: THREE.BufferGeometry;
   private readonly boltCoreMaterial: THREE.MeshBasicMaterial;
   private readonly boltOuterMaterial: THREE.MeshBasicMaterial;
-  /** 弾の後ろ側だけに見せる濃い縁。明るい花びらの前でも弾が溶けない。 */
-  private readonly boltSheathMaterial = new THREE.MeshBasicMaterial({ color: 0x05204a, side: THREE.BackSide });
-  private readonly boltSheathGeometry = new THREE.CapsuleGeometry(0.2, 1.35, 4, 8).rotateX(Math.PI / 2);
-  private readonly waveGeometry = new THREE.TorusGeometry(1, 0.03, 6, 96);
+  /** 粒の後ろ側だけに見せる濃い縁。明るい花びらの前でも弾が溶けない。 */
+  private readonly boltSheathMaterial = new THREE.MeshBasicMaterial({ color: 0x4a2404, side: THREE.BackSide });
+  private readonly boltSheathGeometry = new THREE.IcosahedronGeometry(0.29, 1).scale(1, 1, 2.1);
+  /** 波紋の弾は、切れた三つの弧。閉じた輪にすると、アイテムを包む玉と紛れる。 */
+  private readonly waveGeometry = mergeGeometries([0, 1, 2].map((part) => new THREE.TorusGeometry(1, 0.04, 6, 24, 1.15).rotateZ((part / 3) * Math.PI * 2 + 0.47)));
   private readonly waveMaterial: THREE.MeshBasicMaterial;
   private readonly waveInnerMaterial: THREE.MeshBasicMaterial;
   private readonly beam = new THREE.Group();
@@ -121,15 +130,15 @@ export class WeaponSystem {
   constructor(
     private readonly scene: THREE.Scene,
     private readonly explosions: Explosions,
-    private readonly dewdropTemplate: THREE.Object3D,
+    private readonly vineTemplate: THREE.Object3D,
     private readonly ship: PlayerShip,
     private readonly onFire: (weapon: WeaponId) => void = () => undefined,
   ) {
-    this.boltGeometry = new THREE.CapsuleGeometry(0.07, 1.25, 4, 8).rotateX(Math.PI / 2);
-    this.boltCoreMaterial = new THREE.MeshBasicMaterial({ color: hdr(0xe8fdff, 3), toneMapped: true });
-    this.boltOuterMaterial = new THREE.MeshBasicMaterial({ color: hdr(0x5fe8ff, 2.4) });
-    this.waveMaterial = new THREE.MeshBasicMaterial({ color: hdr(0x4dffa0, 0.9), transparent: true, blending: THREE.AdditiveBlending, depthWrite: false });
-    this.waveInnerMaterial = new THREE.MeshBasicMaterial({ color: hdr(0xc8ffe6, 0.45), transparent: true, blending: THREE.AdditiveBlending, depthWrite: false });
+    this.boltGeometry = new THREE.IcosahedronGeometry(0.19, 1).scale(1, 1, 2);
+    this.boltCoreMaterial = new THREE.MeshBasicMaterial({ color: hdr(0xfff0b0, 2.6) });
+    this.boltOuterMaterial = new THREE.MeshBasicMaterial({ color: hdr(0xffc227, 1.9) });
+    this.waveMaterial = new THREE.MeshBasicMaterial({ color: hdr(0x4fa8ff, 1.5), transparent: true, depthWrite: false });
+    this.waveInnerMaterial = new THREE.MeshBasicMaterial({ color: hdr(0xd8efff, 1.2), transparent: true, depthWrite: false });
 
     const beamGeometry = new THREE.CylinderGeometry(1, 1, 1, 20, 1, true).translate(0, 0.5, 0).rotateX(-Math.PI / 2);
     const makeBeam = (color: THREE.Color, sharpness: number) =>
@@ -145,10 +154,10 @@ export class WeaponSystem {
           side: THREE.DoubleSide,
         }),
       );
-    this.beamCore = makeBeam(new THREE.Color(2.4, 2.2, 2.6), 2.5);
-    this.beamOuter = makeBeam(hdr(0xff3fd2, 1.6), 1.2);
+    this.beamCore = makeBeam(new THREE.Color(2.8, 2.5, 1.8), 2.5);
+    this.beamOuter = makeBeam(hdr(0xff8a3c, 1.5), 1.2);
     this.beamMuzzle = new THREE.Sprite(
-      new THREE.SpriteMaterial({ map: GLOW_TEXTURE(), color: 0xff8be8, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true }),
+      new THREE.SpriteMaterial({ map: GLOW_TEXTURE(), color: 0xffc890, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true }),
     );
     this.beam.add(this.beamCore, this.beamOuter, this.beamMuzzle);
     this.beam.visible = false;
@@ -159,16 +168,16 @@ export class WeaponSystem {
     this.cooldown = Math.max(0, this.cooldown - delta);
     const spec = weaponSpec(frame.weapon, frame.level);
     const interval = spec.interval * (frame.overdrive ? 0.55 : 1);
-    if (frame.firing && frame.weapon !== 'laser' && this.cooldown <= 0) {
+    if (frame.firing && frame.weapon !== 'sun' && this.cooldown <= 0) {
       this.cooldown = interval;
       this.fire(frame, camera, onHit);
       this.onFire(frame.weapon);
     }
     this.updateLaser(delta, elapsed, frame, onHit);
     this.updateBolts(delta, frame.hazards, onHit);
-    this.updateMissiles(delta, frame.hazards, onHit);
-    this.updateWaves(delta, frame.hazards, onHit);
-    this.updateLightning(delta);
+    this.updateMissiles(delta, camera, frame.hazards, onHit);
+    this.updateWaves(delta, frame.hazards, onHit, frame.onSweep);
+    this.updateRoots(delta);
   }
 
   private muzzle(index: number, target: THREE.Vector3): THREE.Vector3 {
@@ -181,7 +190,7 @@ export class WeaponSystem {
     const spec = weaponSpec(frame.weapon, frame.level);
     const color = new THREE.Color(ITEM_PRESENTATION[frame.weapon].color);
     switch (frame.weapon) {
-      case 'spread': {
+      case 'pollen': {
         const targets = createSpreadTargets(frame.aimPoint, spec.width, spec.count);
         targets.forEach((target, index) => {
           const start = this.muzzle(index === 0 ? 2 : index, new THREE.Vector3());
@@ -190,7 +199,7 @@ export class WeaponSystem {
         for (let index = 0; index < 2; index += 1) this.explosions.burst(this.muzzle(index, this.scratch), color, 3, 4, 0.5, 0.12);
         break;
       }
-      case 'homing': {
+      case 'vine': {
         const locked = new Set(this.missiles.map((missile) => missile.targetId).filter((id): id is number => id !== null));
         for (let index = 0; index < spec.count; index += 1) {
           const pods = this.ship.missilePods;
@@ -204,14 +213,17 @@ export class WeaponSystem {
         this.muzzleToggle += 1;
         break;
       }
-      case 'wave': {
+      case 'ripple': {
         const start = this.muzzle(2, new THREE.Vector3());
         const direction = frame.aimPoint.clone().sub(start).normalize();
         const group = new THREE.Group();
         const outer = new THREE.Mesh(this.waveGeometry, this.waveMaterial.clone());
         const inner = new THREE.Mesh(this.waveGeometry, this.waveInnerMaterial.clone());
-        inner.scale.setScalar(0.82);
-        group.add(outer, inner);
+        inner.scale.setScalar(0.76);
+        inner.rotation.z = Math.PI / 3;
+        const heart = new THREE.Mesh(this.waveGeometry, this.waveMaterial.clone());
+        heart.scale.setScalar(0.5);
+        group.add(outer, inner, heart);
         group.position.copy(start);
         group.quaternion.setFromUnitVectors(this.forward, direction);
         group.scale.setScalar(0.5);
@@ -220,25 +232,26 @@ export class WeaponSystem {
         this.explosions.burst(start, color, 6, 6, 0.7, 0.2);
         break;
       }
-      case 'chain': {
+      case 'root': {
         const start = this.muzzle(2, new THREE.Vector3());
         const chain = buildChain(start, frame.hazards, spec.count, spec.range, 80);
         let from = start;
         if (chain.length === 0) {
           const end = frame.aimPoint.clone().add(new THREE.Vector3((Math.random() - 0.5) * 4, (Math.random() - 0.5) * 3, 0));
-          this.spawnLightning(start, end, camera, 0.6);
+          this.spawnRoot(start, end, camera, 0.7);
         }
+        const depth = rootDepth(spec.count, chain.length);
         for (const hazard of chain) {
-          const end = hazard.position.clone();
-          this.spawnLightning(from, end, camera, 1);
+          const end = hazard.position.clone().add(new THREE.Vector3().randomDirection().multiplyScalar(hazard.radius * 0.35));
+          this.spawnRoot(from, end, camera, 0.8 + depth * 0.25);
           this.explosions.impact(end, color, hazard.velocity, 0.8);
-          onHit(hazard, spec.damage, end);
+          onHit(hazard, spec.damage * depth, end);
           from = end;
         }
         this.explosions.burst(start, color, 5, 5, 0.6, 0.15);
         break;
       }
-      case 'laser':
+      case 'sun':
         break;
     }
   }
@@ -254,71 +267,84 @@ export class WeaponSystem {
   }
 
   private spawnMissile(start: THREE.Vector3, velocity: THREE.Vector3, targetId: number | null, damage: number): void {
-    const object = this.dewdropTemplate.clone(true);
-    object.scale.setScalar(0.5);
+    const object = this.vineTemplate.clone(true);
     object.position.copy(start);
-    this.scene.add(object);
-    this.missiles.push({ object, velocity, targetId, age: 0, damage });
+    const vine = new THREE.Mesh(new THREE.BufferGeometry(), this.vineMaterial);
+    vine.frustumCulled = false;
+    this.scene.add(object, vine);
+    this.missiles.push({ object, velocity, targetId, age: 0, damage, trail: Array.from({ length: 12 }, () => start.clone()), vine });
   }
 
-  private spawnLightning(start: THREE.Vector3, end: THREE.Vector3, camera: THREE.Camera, strength: number): void {
-    const points = lightningPath(start, end, 6, 0.32);
-    const material = (color: THREE.Color) =>
-      new THREE.ShaderMaterial({
-        vertexShader: LIGHTNING_VERTEX,
-        fragmentShader: LIGHTNING_FRAGMENT,
-        uniforms: { color: { value: color }, opacity: { value: 1 } },
-        transparent: true,
-        blending: THREE.AdditiveBlending,
-        depthWrite: false,
-        side: THREE.DoubleSide,
-      });
-    const coreGeometry = new THREE.BufferGeometry();
-    writeRibbon(coreGeometry, points, 0.06 * strength, camera.position);
-    const glowGeometry = new THREE.BufferGeometry();
-    writeRibbon(glowGeometry, points, 0.3 * strength, camera.position);
-    const core = new THREE.Mesh(coreGeometry, material(new THREE.Color(2.6, 2.5, 2.0)));
-    const glow = new THREE.Mesh(glowGeometry, material(hdr(0xffe14a, 0.35)));
-    core.frustumCulled = glow.frustumCulled = false;
+  /** 伸びた根。太い一本から、細い枝が途中で分かれる。明るい花びらの前でも読めるよう、土の色で縁どる。 */
+  private spawnRoot(start: THREE.Vector3, end: THREE.Vector3, camera: THREE.Camera, strength: number): void {
+    const main = rootPath(start, end, 14, 0.07);
+    const strands = [{ points: main, width: 0.2 * strength }];
+    for (const at of [5, 8, 10]) {
+      const tip = main[at].clone().lerp(end, 0.45).add(new THREE.Vector3((Math.random() - 0.5) * 3.4, (Math.random() - 0.5) * 2.6, 0));
+      strands.push({ points: rootPath(main[at], tip, 7, 0.12), width: 0.1 * strength });
+    }
+    const core = new THREE.Group();
+    const glow = new THREE.Group();
+    const face = new THREE.MeshBasicMaterial({ color: hdr(0xfff0d4, 1.9), transparent: true, side: THREE.DoubleSide });
+    for (const { points, width } of strands) {
+      for (const [parent, material, scale] of [[core, face, 1], [glow, this.rootSheath, 2.1]] as const) {
+        const geometry = new THREE.BufferGeometry();
+        writeRibbon(geometry, points, width * scale, camera.position, 0.7);
+        const mesh = new THREE.Mesh(geometry, material);
+        mesh.frustumCulled = false;
+        mesh.renderOrder = parent === core ? 2 : 1;
+        parent.add(mesh);
+      }
+    }
     this.scene.add(glow, core);
-    this.lightning.push({ core, glow, age: 0, life: 0.16 });
+    this.roots.push({ core, glow, face, age: 0, life: 0.15 });
   }
 
   private updateLaser(delta: number, elapsed: number, frame: WeaponFrame, onHit: HitHandler): void {
-    const active = frame.weapon === 'laser' && frame.firing;
+    const active = frame.weapon === 'sun' && frame.firing;
     this.beamIntensity = THREE.MathUtils.damp(this.beamIntensity, active ? 1 : 0, active ? 30 : 18, delta);
     this.beam.visible = this.beamIntensity > 0.02;
     if (!this.beam.visible) return;
-    const spec = weaponSpec('laser', frame.weapon === 'laser' ? frame.level : 1);
+    const spec = weaponSpec('sun', frame.weapon === 'sun' ? frame.level : 1);
     const start = this.muzzle(2, this.origin);
     const direction = this.scratch.copy(frame.aimPoint).sub(start).normalize();
     const end = start.clone().addScaledVector(direction, spec.range);
     this.beam.position.copy(start);
     this.beam.quaternion.setFromUnitVectors(this.forward, direction);
-    const flicker = 1 + Math.sin(elapsed * 90) * 0.08;
+    // 同じ物へ当て続けるほど、太く明るくなる。
+    const focus = active ? sunFocus(this.focusTime) : 1;
+    const flicker = (1 + Math.sin(elapsed * 90) * 0.06) * (0.7 + 0.3 * focus);
     this.beamCore.scale.set(spec.width * 0.32 * flicker, spec.width * 0.32 * flicker, spec.range);
     this.beamOuter.scale.set(spec.width * flicker, spec.width * flicker, spec.range);
     for (const mesh of [this.beamCore, this.beamOuter]) {
       mesh.material.uniforms.time.value = elapsed;
-      mesh.material.uniforms.intensity.value = this.beamIntensity;
+      mesh.material.uniforms.intensity.value = this.beamIntensity * (0.75 + 0.35 * focus);
     }
     this.beamMuzzle.scale.setScalar((1.6 + spec.width * 3) * this.beamIntensity * flicker);
-    if (!active) return;
+    if (!active) {
+      this.focusId = null;
+      this.focusTime = 0;
+      return;
+    }
     this.laserTick -= delta;
     const emit = this.laserTick <= 0;
     if (emit) this.laserTick = spec.interval;
-    const damage = spec.damage * delta * (frame.overdrive ? 1.6 : 1);
-    const color = new THREE.Color(ITEM_PRESENTATION.laser.color);
+    const damage = spec.damage * delta * (frame.overdrive ? 1.6 : 1) * focus;
+    let first: WeaponTarget | null = null;
+    const color = new THREE.Color(ITEM_PRESENTATION.sun.color);
     for (const hazard of frame.hazards) {
       if (hazard.position.z > start.z + 1) continue;
       if (distanceToSegment(hazard.position, start, end) > hazard.radius + spec.width * 0.5) continue;
+      if (!first || hazard.position.z > first.position.z) first = hazard;
       const point = hazard.position.clone().addScaledVector(direction, -hazard.radius * 0.8);
       if (emit) this.explosions.impact(point, color, hazard.velocity, 0.6);
       onHit(hazard, damage, point);
     }
+    this.focusTime = first && first.id === this.focusId ? this.focusTime + delta : 0;
+    this.focusId = first?.id ?? null;
   }
 
-  private updateBolts(delta: number, hazards: readonly Hazard[], onHit: HitHandler): void {
+  private updateBolts(delta: number, hazards: readonly WeaponTarget[], onHit: HitHandler): void {
     const previous = new THREE.Vector3();
     for (let index = this.bolts.length - 1; index >= 0; index -= 1) {
       const bolt = this.bolts[index];
@@ -327,7 +353,7 @@ export class WeaponSystem {
       const hazard = hazards.find((candidate) => candidate.hp > 0 && segmentIntersectsSphere(previous, bolt.mesh.position, candidate.position, candidate.radius));
       if (hazard) {
         const point = bolt.mesh.position.clone();
-        this.explosions.impact(point, new THREE.Color(ITEM_PRESENTATION.spread.color), hazard.velocity, 0.5);
+        this.explosions.impact(point, new THREE.Color(ITEM_PRESENTATION.pollen.color), hazard.velocity, 0.5);
         onHit(hazard, bolt.damage, point);
         this.removeAt(this.bolts, index, (item) => item.mesh.removeFromParent());
         continue;
@@ -336,10 +362,14 @@ export class WeaponSystem {
     }
   }
 
-  private updateMissiles(delta: number, hazards: readonly Hazard[], onHit: HitHandler): void {
-    // 追尾するのは種が抱えてきた露の玉。HOMINGの色の光と、薄い靄を引く。
-    const flame = new THREE.Color(1.0, 0.5, 0.14);
-    const smoke = new THREE.Color(0.22, 0.34, 0.42);
+  private readonly dropMissile = (item: Missile): void => {
+    item.object.removeFromParent();
+    item.vine.removeFromParent();
+    item.vine.geometry.dispose();
+  };
+
+  private updateMissiles(delta: number, camera: THREE.Camera, hazards: readonly WeaponTarget[], onHit: HitHandler): void {
+    const flame = new THREE.Color(0.3, 1.1, 0.5);
     for (let index = this.missiles.length - 1; index >= 0; index -= 1) {
       const missile = this.missiles[index];
       missile.age += delta;
@@ -358,39 +388,30 @@ export class WeaponSystem {
       }
       missile.object.position.addScaledVector(missile.velocity, delta);
       missile.object.quaternion.setFromUnitVectors(this.forward, this.scratch.copy(missile.velocity).normalize());
-      const tail = missile.object.position.clone().addScaledVector(this.scratch, -0.5);
-      this.explosions.glow.spawn({ position: tail, velocity: new THREE.Vector3(), life: 0.18, size: 0.55, sizeEnd: 0.1, color: flame, drag: 0 });
-      if (Math.random() < 0.7) {
-        this.explosions.smoke.spawn({
-          position: tail,
-          velocity: new THREE.Vector3((Math.random() - 0.5) * 0.6, (Math.random() - 0.5) * 0.6, 4),
-          life: 0.9,
-          size: 0.3,
-          sizeEnd: 1.4,
-          color: smoke,
-          alpha: 0.35,
-          drag: 1,
-        });
-      }
+      missile.object.rotateZ(missile.age * 9);
+      // 通った跡に、つるが伸びる。
+      missile.trail.unshift(missile.object.position.clone());
+      missile.trail.length = 12;
+      writeRibbon(missile.vine.geometry, missile.trail, 0.2, camera.position, 0.85);
       const hit = hazards.find((hazard) => hazard.hp > 0 && hazard.position.distanceTo(missile.object.position) < hazard.radius + 0.45);
       if (hit) {
         const point = missile.object.position.clone();
         this.explosions.impact(point, flame, hit.velocity, 1.2);
         this.explosions.burst(point, flame, 6, 9, 0.5, 0.18);
         onHit(hit, missile.damage, point);
-        this.removeAt(this.missiles, index, (item) => item.object.removeFromParent());
+        this.removeAt(this.missiles, index, this.dropMissile);
         continue;
       }
       if (missile.age > 3.6 || missile.object.position.z < GAME_CONFIG.spawnZ - 30) {
         this.explosions.burst(missile.object.position, flame, 4, 5, 0.4, 0.18);
-        this.removeAt(this.missiles, index, (item) => item.object.removeFromParent());
+        this.removeAt(this.missiles, index, this.dropMissile);
       }
     }
   }
 
-  private updateWaves(delta: number, hazards: readonly Hazard[], onHit: HitHandler): void {
+  private updateWaves(delta: number, hazards: readonly WeaponTarget[], onHit: HitHandler, onSweep: WeaponFrame['onSweep']): void {
     const lateral = new THREE.Vector3();
-    const color = new THREE.Color(ITEM_PRESENTATION.wave.color);
+    const color = new THREE.Color(ITEM_PRESENTATION.ripple.color);
     for (let index = this.waves.length - 1; index >= 0; index -= 1) {
       const wave = this.waves[index];
       wave.age += delta;
@@ -400,6 +421,7 @@ export class WeaponSystem {
       wave.group.rotation.z += delta * 3;
       const fade = Math.min(1, wave.age * 8) * Math.max(0, 1 - Math.max(0, wave.age - 1.2) / 1.0);
       for (const child of wave.group.children) ((child as THREE.Mesh).material as THREE.MeshBasicMaterial).opacity = fade;
+      onSweep(wave.group.position, wave.radius);
       for (const hazard of hazards) {
         if (hazard.hp <= 0 || wave.hit.has(hazard.id)) continue;
         if (Math.abs(hazard.position.z - wave.group.position.z) > hazard.radius + 1) continue;
@@ -419,21 +441,20 @@ export class WeaponSystem {
     }
   }
 
-  private updateLightning(delta: number): void {
-    for (let index = this.lightning.length - 1; index >= 0; index -= 1) {
-      const bolt = this.lightning[index];
+  private updateRoots(delta: number): void {
+    for (let index = this.roots.length - 1; index >= 0; index -= 1) {
+      const bolt = this.roots[index];
       bolt.age += delta;
       const fade = Math.max(0, 1 - bolt.age / bolt.life);
-      const flicker = Math.random() < 0.3 ? 0.4 : 1;
-      (bolt.core.material as THREE.ShaderMaterial).uniforms.opacity.value = fade * flicker;
-      (bolt.glow.material as THREE.ShaderMaterial).uniforms.opacity.value = fade * flicker;
+      bolt.face.opacity = Math.min(1, fade * 1.6);
+      bolt.glow.visible = fade > 0.35;
       if (bolt.age >= bolt.life) {
-        this.removeAt(this.lightning, index, (item) => {
-          for (const mesh of [item.core, item.glow]) {
-            mesh.removeFromParent();
-            mesh.geometry.dispose();
-            (mesh.material as THREE.Material).dispose();
+        this.removeAt(this.roots, index, (item) => {
+          for (const group of [item.core, item.glow]) {
+            group.removeFromParent();
+            for (const child of group.children) (child as THREE.Mesh).geometry.dispose();
           }
+          item.face.dispose();
         });
       }
     }
@@ -446,9 +467,9 @@ export class WeaponSystem {
 
   clear(): void {
     while (this.bolts.length) this.removeAt(this.bolts, 0, (item) => item.mesh.removeFromParent());
-    while (this.missiles.length) this.removeAt(this.missiles, 0, (item) => item.object.removeFromParent());
-    this.updateWaves(10, [], () => undefined);
-    this.updateLightning(10);
+    while (this.missiles.length) this.removeAt(this.missiles, 0, this.dropMissile);
+    this.updateWaves(10, [], () => undefined, () => undefined);
+    this.updateRoots(10);
     this.beamIntensity = 0;
     this.beam.visible = false;
     this.cooldown = 0;

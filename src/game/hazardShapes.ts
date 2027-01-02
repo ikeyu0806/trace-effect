@@ -1,106 +1,11 @@
 import * as THREE from 'three';
 import type { HazardKind } from './config';
-
-/** 面の1点。色はlinear、lightは自分で光る強さ。 */
-interface Sample {
-  p: THREE.Vector3;
-  c: THREE.Color;
-  light?: number;
-}
-type Surface = (u: number, v: number) => Sample;
-
-const TAU = Math.PI * 2;
-const rgb = (hex: number): THREE.Color => new THREE.Color(hex);
-const mix = (a: THREE.Color, b: THREE.Color, t: number): THREE.Color => a.clone().lerp(b, THREE.MathUtils.clamp(t, 0, 1));
-/** aで0、bで1。aが大きければ減る向きになる。 */
-const smooth = (a: number, b: number, x: number): number => (a < b ? THREE.MathUtils.smoothstep(x, a, b) : 1 - THREE.MathUtils.smoothstep(x, b, a));
+import { Builder, mix, rgb, skin, smooth, TAU } from './shapeKit';
 
 // 飛来物は、世界の翡翠色と青から離れた葡萄色でそろえ、縁だけ明るくする。
 const PLUM = rgb(0x260c38);
 const PLUM_LIT = rgb(0x6f3690);
 const IVORY = rgb(0xffe6b4);
-
-/** 部品を1つの形へまとめて持つ。飛来物1個を1回の描画で済ませる。 */
-class Builder {
-  private readonly position: number[] = [];
-  private readonly normal: number[] = [];
-  private readonly color: number[] = [];
-  private readonly light: number[] = [];
-  private readonly index: number[] = [];
-
-  /** 面を格子にする。法線は差分で求め、閉じた向きの継ぎ目に影の線を出さない。 */
-  add(sample: Surface, columns: number, rows: number): this {
-    const step = 1e-3;
-    const base = this.position.length / 3;
-    for (let row = 0; row <= rows; row += 1) {
-      for (let column = 0; column <= columns; column += 1) {
-        const u = column / columns;
-        const v = THREE.MathUtils.clamp(row / rows, 2 * step, 1 - 2 * step);
-        const { p, c, light = 0 } = sample(u, v);
-        const du = sample(u + step, v).p.sub(sample(u - step, v).p);
-        const dv = sample(u, v + step).p.sub(sample(u, v - step).p);
-        const n = du.cross(dv).normalize();
-        this.position.push(p.x, p.y, p.z);
-        this.normal.push(n.x, n.y, n.z);
-        this.color.push(c.r, c.g, c.b);
-        this.light.push(light);
-        if (row < rows && column < columns) {
-          const a = base + row * (columns + 1) + column;
-          this.index.push(a, a + 1, a + columns + 1, a + 1, a + columns + 2, a + columns + 1);
-        }
-      }
-    }
-    return this;
-  }
-
-  /** 太さの変わる細い管。 */
-  strand(curve: THREE.Curve<THREE.Vector3>, width: (v: number) => number, color: (v: number) => THREE.Color, sides: number, rows: number, light = 0): this {
-    const up = new THREE.Vector3(0.31, 0.9, 0.3).normalize();
-    return this.add((u, v) => {
-      const tangent = curve.getTangent(THREE.MathUtils.clamp(v, 0, 1));
-      const side = new THREE.Vector3().crossVectors(tangent, up).normalize();
-      const over = new THREE.Vector3().crossVectors(side, tangent);
-      const r = width(v);
-      return { p: curve.getPoint(THREE.MathUtils.clamp(v, 0, 1)).addScaledVector(side, Math.cos(u * TAU) * r).addScaledVector(over, Math.sin(u * TAU) * r), c: color(v), light };
-    }, sides, rows);
-  }
-
-  mesh(material: THREE.Material): THREE.Mesh {
-    const geometry = new THREE.BufferGeometry();
-    geometry.setAttribute('position', new THREE.Float32BufferAttribute(this.position, 3));
-    geometry.setAttribute('normal', new THREE.Float32BufferAttribute(this.normal, 3));
-    geometry.setAttribute('color', new THREE.Float32BufferAttribute(this.color, 3));
-    geometry.setAttribute('light', new THREE.Float32BufferAttribute(this.light, 1));
-    geometry.setIndex(this.index);
-    return new THREE.Mesh(geometry, material);
-  }
-}
-
-/** 乾いた植物の肌。赤みと艶が強いと肉に見えるので、どちらも抑える。縁に危険を示す紅い光が回り、翡翠色の背景から輪郭が浮く。 */
-function skin(roughness: number, film: number, rimGain: number): THREE.MeshStandardMaterial {
-  const material = new THREE.MeshStandardMaterial({ vertexColors: true, side: THREE.DoubleSide, roughness, metalness: 0.05 });
-  material.onBeforeCompile = (shader) => {
-    shader.uniforms.filmAmount = { value: film };
-    shader.uniforms.rimColor = { value: rgb(0xff8a72).multiplyScalar(rimGain) };
-    shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nattribute float light;\nvarying float vLight;')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvLight = light;');
-    shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', '#include <common>\nuniform float filmAmount;\nuniform vec3 rimColor;\nvarying float vLight;')
-      .replace(
-        '#include <opaque_fragment>',
-        /* glsl */ `
-        float facing = saturate(abs(dot(normal, normalize(vViewPosition))));
-        vec3 film = 0.6 + 0.4 * cos(6.28318 * (facing * 1.3 + normal.x * 0.4 + vec3(0.0, 0.35, 0.65)));
-        outgoingLight *= mix(vec3(1.0), film * 1.35, filmAmount);
-        outgoingLight += vColor * vLight;
-        outgoingLight += rimColor * pow(1.0 - facing, 2.6);
-        #include <opaque_fragment>`,
-      );
-  };
-  material.customProgramCacheKey = () => 'hazard-skin';
-  return material;
-}
 
 /** 莢の胴。Z方向に長く、両端がとがる。turnは断面の角度。 */
 function podPoint(turn: number, z: number, wall: number, twist: number): THREE.Vector3 {

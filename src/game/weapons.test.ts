@@ -1,11 +1,11 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
-import { buildChain, createSpreadTargets, distanceToSegment, nearestTarget, steerTowards, weaponSpec } from './weapons';
+import { buildChain, createSpreadTargets, distanceToSegment, nearestTarget, rootDepth, steerTowards, sunFocus, weaponSpec } from './weapons';
 
 describe('weapon specs', () => {
   it('clamps levels into the defined range', () => {
-    expect(weaponSpec('spread', 0).count).toBe(5);
-    expect(weaponSpec('spread', 9).count).toBe(9);
+    expect(weaponSpec('pollen', 0).count).toBe(5);
+    expect(weaponSpec('pollen', 9).count).toBe(9);
   });
 
   it('places spread targets around the reticle', () => {
@@ -17,7 +17,7 @@ describe('weapon specs', () => {
   });
 });
 
-describe('homing', () => {
+describe('vine', () => {
   it('turns no faster than the turn rate and keeps speed', () => {
     const velocity = new THREE.Vector3(0, 0, -40);
     const steered = steerTowards(velocity, new THREE.Vector3(), new THREE.Vector3(100, 0, 0), 2, 0.1);
@@ -56,5 +56,19 @@ describe('segment distance', () => {
     const end = new THREE.Vector3(0, 0, -10);
     expect(distanceToSegment(new THREE.Vector3(2, 0, -5), start, end)).toBeCloseTo(2);
     expect(distanceToSegment(new THREE.Vector3(0, 0, 3), start, end)).toBeCloseTo(3);
+  });
+});
+
+describe('single-target strength', () => {
+  it('doubles sunlight held on one thing, and no further', () => {
+    expect(sunFocus(0)).toBe(1);
+    expect(sunFocus(1.2)).toBe(2);
+    expect(sunFocus(30)).toBe(2);
+  });
+
+  it('drives the roots deeper when there is less to link', () => {
+    expect(rootDepth(3, 3)).toBe(1);
+    expect(rootDepth(3, 1)).toBeCloseTo(1.8);
+    expect(rootDepth(3, 0)).toBe(0);
   });
 });

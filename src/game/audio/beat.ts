@@ -1,6 +1,6 @@
 /**
  * 曲・揺れ・レーザーが共有する拍の計算。時刻はすべてAudioContextの時計（曲の先頭からの秒）で受け取り、
- * frame時間は積算しない。128BPMなら90秒の飛行がちょうど48小節になる。
+ * frame時間は積算しない。128BPMなら、1ステージの道中がちょうど30小節になる。
  */
 export const BPM = 128;
 export const SECONDS_PER_BEAT = 60 / BPM;
@@ -11,7 +11,9 @@ export const SECONDS_PER_STEP = SECONDS_PER_BEAT / STEPS_PER_BEAT;
 /** 裏の16分を遅らせる割合。kickの乗る表の拍は動かさない。 */
 const SWING = 0.14;
 
-export type SectionId = 'intro' | 'groove' | 'break' | 'drop' | 'peak';
+export type SectionId = 'intro' | 'groove' | 'break' | 'drop' | 'peak' | 'boss';
+/** route=道中、hush=ボスの登場や場面転換、boss=ボス戦。 */
+export type Track = 'route' | 'hush' | 'boss';
 
 export interface Section {
   id: SectionId;
@@ -26,17 +28,29 @@ export interface Section {
   pad: boolean;
 }
 
-export const SECTIONS: readonly Section[] = [
+const ROUTE: readonly Section[] = [
   { id: 'intro', startBar: 0, energy: 0.55, kick: true, clap: false, bass: true, stab: false, arp: false, pad: false },
-  { id: 'groove', startBar: 8, energy: 0.8, kick: true, clap: true, bass: true, stab: true, arp: false, pad: false },
-  { id: 'break', startBar: 22, energy: 0.3, kick: false, clap: false, bass: false, stab: true, arp: false, pad: true },
-  { id: 'drop', startBar: 26, energy: 1, kick: true, clap: true, bass: true, stab: true, arp: true, pad: false },
-  { id: 'peak', startBar: 42, energy: 1, kick: true, clap: true, bass: true, stab: true, arp: true, pad: true },
+  { id: 'groove', startBar: 4, energy: 0.8, kick: true, clap: true, bass: true, stab: true, arp: false, pad: false },
+  // 景色を見せる間に重ねる。
+  { id: 'break', startBar: 16, energy: 0.3, kick: false, clap: false, bass: false, stab: true, arp: false, pad: true },
+  { id: 'drop', startBar: 20, energy: 1, kick: true, clap: true, bass: true, stab: true, arp: true, pad: false },
+  { id: 'peak', startBar: 26, energy: 1, kick: true, clap: true, bass: true, stab: true, arp: true, pad: true },
 ];
 
-export function sectionAt(bar: number): Section {
-  let current = SECTIONS[0];
-  for (const section of SECTIONS) if (bar >= section.startBar) current = section;
+export const TRACKS: Record<Track, readonly Section[]> = {
+  route: ROUTE,
+  hush: [{ id: 'break', startBar: 0, energy: 0.3, kick: false, clap: false, bass: false, stab: false, arp: false, pad: true }],
+  // 始めの2小節は太鼓と低音だけで詰め、そこから全部を重ねる。
+  boss: [
+    { id: 'boss', startBar: 0, energy: 0.9, kick: true, clap: false, bass: true, stab: false, arp: false, pad: true },
+    { id: 'boss', startBar: 2, energy: 1, kick: true, clap: true, bass: true, stab: true, arp: true, pad: true },
+  ],
+};
+
+export function sectionAt(bar: number, track: Track = 'route'): Section {
+  const sections = TRACKS[track];
+  let current = sections[0];
+  for (const section of sections) if (bar >= section.startBar) current = section;
   return current;
 }
 
@@ -88,9 +102,9 @@ export interface GrooveFrame extends BeatPosition {
 
 export const SILENT_GROOVE: GrooveFrame = { active: false, beat: 0, index: 0, phase: 0, bar: 0, energy: 0, pulse: 0 };
 
-export function grooveAt(seconds: number): GrooveFrame {
+export function grooveAt(seconds: number, track: Track = 'route'): GrooveFrame {
   const position = beatAt(seconds);
-  const section = sectionAt(position.bar);
+  const section = sectionAt(position.bar, track);
   const accent = position.index % BEATS_PER_BAR === 0 ? 1 : 0.82;
   const pulse = section.kick ? beatPulse(position.phase) * accent * section.energy : 0;
   return { ...position, active: true, energy: section.energy, pulse };

@@ -1,5 +1,4 @@
 export const GAME_CONFIG = {
-  flightDuration: 90,
   startLives: 3,
   maxLives: 5,
   maxDepth: 4,
@@ -10,6 +9,9 @@ export const GAME_CONFIG = {
   invulnerableAfterShieldBreak: 1,
   invulnerableAfterNova: 1.5,
   overdriveDuration: 8,
+  lifeBonus: 3000,
+  /** ボス戦でアイテムが流れる間隔。途切れると詰まるので、道中より確かに出す。 */
+  bossItemInterval: 8,
   comboWindow: 2,
   comboStep: 5,
   maxComboMultiplier: 4,
@@ -28,7 +30,6 @@ export const GAME_CONFIG = {
   hazardSpeedStart: 30,
   hazardSpeedEnd: 42,
   projectileSpeed: 78,
-  scatterSpread: .75,
   fieldWidth: 13,
   fieldMinY: -2.5,
   fieldMaxY: 2.7,
@@ -39,29 +40,32 @@ export const GAME_CONFIG = {
   itemPickupRadius: 1.9,
 } as const;
 
-export type WeaponId = 'spread' | 'homing' | 'laser' | 'wave' | 'chain';
-export type SupportItemId = 'shield' | 'life' | 'nova' | 'overdrive';
+/** 花粉、つる、日ざし、波紋、根。まく日のために用意され、使われなかった支度。 */
+export type WeaponId = 'pollen' | 'vine' | 'sun' | 'ripple' | 'root';
+/** 種の皮（1回守る）、球根（残機）、開花（一掃）、朝つゆ（連射）。 */
+export type SupportItemId = 'skin' | 'bulb' | 'bloom' | 'dew';
 export type ItemKind = WeaponId | SupportItemId;
 
-export const WEAPON_IDS: readonly WeaponId[] = ['spread', 'homing', 'laser', 'wave', 'chain'];
-export const ITEM_KINDS: readonly ItemKind[] = [...WEAPON_IDS, 'shield', 'life', 'nova', 'overdrive'];
+export const WEAPON_IDS: readonly WeaponId[] = ['pollen', 'vine', 'sun', 'ripple', 'root'];
+export const ITEM_KINDS: readonly ItemKind[] = [...WEAPON_IDS, 'skin', 'bulb', 'bloom', 'dew'];
 
 export interface ItemPresentation {
-  label: string;
-  symbol: string;
+  name: string;
+  /** 名前を知らなくても分かる、効き目の言葉。 */
+  effect: string;
   color: number;
 }
 
 export const ITEM_PRESENTATION: Record<ItemKind, ItemPresentation> = {
-  spread: { label: 'SPREAD', symbol: 'S', color: 0x5fe8ff },
-  homing: { label: 'HOMING', symbol: 'H', color: 0xff8a2a },
-  laser: { label: 'LASER', symbol: 'L', color: 0xff3fd2 },
-  wave: { label: 'WAVE', symbol: 'W', color: 0x4dffa0 },
-  chain: { label: 'THUNDER', symbol: 'T', color: 0xffe14a },
-  shield: { label: 'SHIELD', symbol: '◇', color: 0x4f8dff },
-  life: { label: '1UP', symbol: '+', color: 0xb6ffcf },
-  nova: { label: 'NOVA', symbol: 'N', color: 0xff3a3a },
-  overdrive: { label: 'OVERDRIVE', symbol: 'O', color: 0xffc24a },
+  pollen: { name: '花粉', effect: '広がる', color: 0xffc93c },
+  vine: { name: 'つる', effect: '追いかける', color: 0x4be07a },
+  sun: { name: '日ざし', effect: '貫く', color: 0xff8a5c },
+  ripple: { name: '波紋', effect: '広くさらう', color: 0x4fa8ff },
+  root: { name: '根', effect: 'つながる', color: 0xfff0d4 },
+  skin: { name: '種の皮', effect: '1回守る', color: 0xb4b8ff },
+  bulb: { name: '球根', effect: '残機＋1', color: 0xd2ff78 },
+  bloom: { name: '開花', effect: '一掃', color: 0xff5f96 },
+  dew: { name: '朝つゆ', effect: '連射', color: 0x6ff2ea },
 };
 
 /**

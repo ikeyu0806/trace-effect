@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 
-/** 点列からカメラへ向いた帯（三角形strip）を作る。雷やtrailのように太さのある線に使う。 */
+/** 点列からカメラへ向いた帯（三角形strip）を作る。つるや根のように太さのある線に使う。 */
 export function writeRibbon(
   geometry: THREE.BufferGeometry,
   points: readonly THREE.Vector3[],
@@ -44,19 +44,19 @@ export function writeRibbon(
   geometry.computeBoundingSphere();
 }
 
-/** 2点間を中点変位でギザギザに分割した雷の点列。 */
-export function lightningPath(start: THREE.Vector3, end: THREE.Vector3, depth: number, jitter: number): THREE.Vector3[] {
-  let points = [start.clone(), end.clone()];
-  let amplitude = start.distanceTo(end) * jitter;
-  for (let level = 0; level < depth; level += 1) {
-    const next: THREE.Vector3[] = [points[0]];
-    for (let index = 0; index < points.length - 1; index += 1) {
-      const middle = points[index].clone().lerp(points[index + 1], 0.5);
-      middle.add(new THREE.Vector3().randomDirection().multiplyScalar(amplitude * (0.4 + Math.random() * 0.6)));
-      next.push(middle, points[index + 1]);
-    }
-    points = next;
-    amplitude *= 0.52;
-  }
-  return points;
+/** 2点の間を、根のようにゆるく曲がりながら伸びる点列。 */
+export function rootPath(start: THREE.Vector3, end: THREE.Vector3, steps: number, wander: number): THREE.Vector3[] {
+  const reach = start.distanceTo(end) * wander;
+  const phase = Math.random() * Math.PI * 2;
+  const side = new THREE.Vector3().subVectors(end, start).cross(new THREE.Vector3(0.3, 1, 0.1)).normalize();
+  const over = new THREE.Vector3().subVectors(end, start).cross(side).normalize();
+  return Array.from({ length: steps + 1 }, (_, index) => {
+    const t = index / steps;
+    const loose = Math.sin(t * Math.PI) * reach;
+    return start
+      .clone()
+      .lerp(end, t)
+      .addScaledVector(side, Math.sin(phase + t * 8) * loose)
+      .addScaledVector(over, Math.cos(phase * 1.7 + t * 6.3) * loose * 0.8);
+  });
 }

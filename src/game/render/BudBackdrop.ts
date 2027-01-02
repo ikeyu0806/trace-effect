@@ -1,5 +1,7 @@
 import * as THREE from 'three';
 import type { JourneyLook } from '../journey';
+import { placePetals, Scenery, type PetalRow } from '../scenery';
+import type { PaintWorld } from '../shapeKit';
 import { NOISE_GLSL } from './glsl';
 
 /** つぼみの底に溜まった露の水面。 */
@@ -11,7 +13,7 @@ export const LIGHT_DIRECTION = new THREE.Vector3(0.42, 0.3, -0.86).normalize();
  * 自機を囲む花びら。口の光から測った向き（度）、距離、半幅、高さ、閉じているときに内へかぶさる量。
  * 口に近い花びらほど低く、先の丸みが画面に収まる。脇と奥は高く、頭の上まで包む。
  */
-const PETALS: readonly (readonly [number, number, number, number, number])[] = [
+const PETALS: readonly PetalRow[] = [
   // いちばん外の包み。光の前の二枚だけ低く、先の間から空がのぞく。
   ...Array.from({ length: 10 }, (_, index) => index === 0 || index === 9
     ? [index ? -21 : 21, 980, 318, 340, 0.12] as const
@@ -302,6 +304,9 @@ export class BudBackdrop {
   private readonly mirrored = { value: 0 };
   /** 花びらと空だけの場面。水面への映りこみと、環境mapに使う。 */
   private readonly distant = new THREE.Scene();
+  private readonly petals = new THREE.InstancedBufferGeometry();
+  private readonly scenery: Scenery;
+  private place = '';
   private readonly mirrorCamera = new THREE.PerspectiveCamera();
   private readonly flip = new THREE.Matrix4().makeTranslation(0, WATER_Y * 2, 0).scale(new THREE.Vector3(1, -1, 1));
   private readonly skyMesh: THREE.Mesh;
@@ -331,7 +336,9 @@ export class BudBackdrop {
     this.skyMesh.renderOrder = -100;
     this.skyMesh.frustumCulled = false;
     const petals = this.createPetals();
-    this.distant.add(this.skyMesh, petals);
+    this.scenery = new Scenery(this.paintWorld, this.uniforms);
+    this.distant.add(this.skyMesh, petals, this.scenery.mirror);
+    this.setPlace(first);
 
     const water = new THREE.Mesh(
       new THREE.PlaneGeometry(3600, 3600).rotateX(-Math.PI / 2),
@@ -347,7 +354,7 @@ export class BudBackdrop {
     sky.renderOrder = -100;
     bud.renderOrder = -60;
     sky.frustumCulled = bud.frustumCulled = false;
-    this.group.add(sky, bud, water, this.floating, this.threads);
+    this.group.add(sky, bud, water, this.floating, this.threads, this.scenery.group);
     this.threads.frustumCulled = false;
     this.mirrorCamera.matrixAutoUpdate = false;
     this.mirrorCamera.matrixWorldAutoUpdate = false;
@@ -355,19 +362,12 @@ export class BudBackdrop {
 
   private createPetals(): THREE.Mesh {
     const grid = new THREE.PlaneGeometry(1, 1, 24, 44);
-    const geometry = new THREE.InstancedBufferGeometry();
+    const geometry = this.petals;
     geometry.index = grid.index;
     geometry.setAttribute('position', grid.attributes.position);
     geometry.setAttribute('uv', grid.attributes.uv);
-    const petal: number[] = [];
-    const size: number[] = [];
-    PETALS.forEach(([bearing, distance, halfWidth, height, lean], index) => {
-      petal.push(THREE.MathUtils.degToRad(bearing), distance, 1 + index * 2.3);
-      size.push(halfWidth, height, lean);
-    });
-    geometry.setAttribute('petal', new THREE.InstancedBufferAttribute(new Float32Array(petal), 3));
-    geometry.setAttribute('size', new THREE.InstancedBufferAttribute(new Float32Array(size), 3));
-    geometry.instanceCount = PETALS.length;
+    geometry.setAttribute('petal', new THREE.InstancedBufferAttribute(new Float32Array(PETALS.length * 3), 3));
+    geometry.setAttribute('size', new THREE.InstancedBufferAttribute(new Float32Array(PETALS.length * 3), 3));
     const mesh = new THREE.Mesh(
       geometry,
       new THREE.ShaderMaterial({ vertexShader: PETAL_VERTEX, fragmentShader: PETAL_FRAGMENT, uniforms: { ...this.uniforms, mirrored: this.mirrored }, side: THREE.DoubleSide }),
@@ -397,8 +397,39 @@ export class BudBackdrop {
     return { x: (Math.random() < 0.5 ? -1 : 1) * (17 + Math.random() * 30), z, turn: Math.random() * Math.PI * 2, size: 0.5 + Math.random() * 0.6 };
   }
 
+  /** 場所に合わせて、遠くの花びらの立ち方と、近くに立つものを入れ替える。 */
+  private setPlace(look: JourneyLook): void {
+    if (this.place === look.id) return;
+    this.place = look.id;
+    const rows = placePetals(look.id, PETALS);
+    const petal = this.petals.getAttribute('petal') as THREE.InstancedBufferAttribute;
+    const size = this.petals.getAttribute('size') as THREE.InstancedBufferAttribute;
+    rows.forEach(([bearing, distance, halfWidth, height, lean], index) => {
+      petal.setXYZ(index, THREE.MathUtils.degToRad(bearing), distance, 1 + index * 2.3);
+      size.setXYZ(index, halfWidth, height, lean);
+    });
+    petal.needsUpdate = size.needsUpdate = true;
+    this.petals.instanceCount = rows.length;
+    this.scenery.setPlace(look.id);
+  }
+
+  /** ボスなど、光源を使わずに描くものへ渡す共有の値。 */
+  get paintWorld(): PaintWorld {
+    return { time: this.uniforms.time, mirrored: this.mirrored };
+  }
+
+  /** 水面に映すものを足す。 */
+  addReflected(object: THREE.Object3D): void {
+    this.distant.add(object);
+  }
+
   createEnvironmentScene(): THREE.Scene {
     return this.distant;
+  }
+
+  /** つぼみの口の位置。 */
+  get mouth(): THREE.Vector3 {
+    return this.uniforms.mouth.value;
   }
 
   /** 光の見える場所を、つぼみの口へ伝える。縦長の画面では口ごと中央へ寄る。 */
@@ -419,9 +450,11 @@ export class BudBackdrop {
   /** bloomは満開の場面の進み。worldSpeedは水面の流れの速さ。 */
   update(delta: number, elapsed: number, look: JourneyLook, bloom: number, pulse: number, worldSpeed: number, bodies: readonly WaterBody[]): void {
     this.applyLook(look, bloom);
+    this.setPlace(look);
     this.uniforms.time.value = elapsed;
     this.uniforms.pulse.value = pulse;
     const flow = worldSpeed * 0.72 * delta;
+    this.scenery.update(flow);
     this.waterUniforms.travel.value = this.waterUniforms.travel.value + flow;
     this.waterUniforms.bodies.value.forEach((slot, index) => {
       const body = bodies[index];
