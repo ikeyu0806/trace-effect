@@ -156,10 +156,10 @@ function ice(air: Air): THREE.ShaderMaterial {
 }
 
 /**
- * 当たる氷の印。白く光る縁は、当たる物にだけ付ける。
+ * 当たる氷の印。避ける物にそろえた橙の縁は、当たる物にだけ付ける。
  * 飾りの氷は縁を光らせず、暗いまま船の通り道の外に置く。
  */
-const SOLID_EDGE = new THREE.Color(0.85, 1.2, 1.45);
+const SOLID_EDGE = new THREE.Color(1.55, 0.66, 0.30);
 const edgeMaterial = new THREE.LineBasicMaterial({ color: SOLID_EDGE });
 
 /** 当たる氷の塊（環の上を漂う）。半径1。 */

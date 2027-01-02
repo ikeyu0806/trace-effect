@@ -32,20 +32,23 @@ uniform float charge;
 uniform float flying;
 uniform vec2 extent;
 uniform float round_;
+uniform float inside_;
 varying vec2 vPlace;
 void main() {
   vec2 p = vPlace * extent;
-  // 玉はひし形の印、輪の欠片は通り道の帯。取る物と弱点が丸いので、危ない所は角のある形と紅い縞でそろえる。どちらも外から内へ閉じてくる。
-  float inside = round_ > 0.5 ? (extent.x - abs(p.x) - abs(p.y)) * 0.7071 : min(extent.x - abs(p.x), extent.y - abs(p.y));
-  float limit = round_ > 0.5 ? extent.x * 0.7071 : min(extent.x, extent.y);
+  // 玉は六角の印、輪の欠片は通り道の帯。取る物と弱点の丸、狙いのひし形と分ける。
+  // 来る前は縞の枠が外から内へ閉じ、飛んでくると一面が紅くなる。自機が中にいる印だけが強く光る。
+  vec2 q = abs(p);
+  float inside = round_ > 0.5 ? extent.x * 0.866 - max(q.x * 0.866 + q.y * 0.5, q.y) : min(extent.x - abs(p.x), extent.y - abs(p.y));
+  float limit = round_ > 0.5 ? extent.x * 0.866 : min(extent.x, extent.y);
   if (inside < 0.0) discard;
   float border = smoothstep(0.20, 0.12, inside);
   float sweep = smoothstep(0.16, 0.0, abs(inside - limit * charge * 0.94));
   float hatch = step(0.56, fract((p.x + p.y) * (round_ > 0.5 ? 1.3 : 0.62)));
-  float fill = (round_ > 0.5 ? 2.4 : 1.0) * (0.07 + 0.11 * hatch) * (0.4 + 0.6 * charge) + 0.10 * flying;
+  float fill = mix((round_ > 0.5 ? 1.8 : 1.0) * 0.17 * hatch * (0.4 + 0.6 * charge), 0.42, flying);
   float alpha = max(max(border * 0.95, sweep * 0.8 * (1.0 - flying)), fill);
   vec3 color = mix(vec3(0.95, 0.10, 0.10), vec3(1.5, 0.55, 0.35), max(border, sweep));
-  gl_FragColor = vec4(color, alpha * smoothstep(0.0, 0.12, charge + flying));
+  gl_FragColor = vec4(color, alpha * mix(0.42, 1.0, inside_) * smoothstep(0.0, 0.12, charge + flying));
 }
 `;
 
@@ -83,6 +86,8 @@ function arcTemplate(length: number, half: number): THREE.Group {
 /** 予告の印と、そこへ飛んでくる玉と輪の欠片。 */
 export class Strikes {
   readonly flying: Flying[] = [];
+  /** 自機がいま、攻撃の来る所にいるか。 */
+  threatened = false;
   private readonly orb = orbTemplate();
   private readonly arcs = { vertical: arcTemplate(ARC_LENGTH.vertical, ARC_HALF), horizontal: arcTemplate(ARC_LENGTH.horizontal, ARC_HALF) };
   private readonly plane = new THREE.PlaneGeometry(2, 2);
@@ -96,13 +101,13 @@ export class Strikes {
 
   private mark(strike: Strike): THREE.Mesh<THREE.PlaneGeometry, THREE.ShaderMaterial> {
     const reach = GAME_CONFIG.shipHitRadius * 0.6;
-    const extent = strike.shape === 'orb' ? [(strike.half + reach) * 1.3, (strike.half + reach) * 1.3] : strike.shape === 'vertical' ? [strike.half, 4.6] : [9.5, strike.half];
+    const extent = strike.shape === 'orb' ? [(strike.half + reach) * 1.07, (strike.half + reach) * 1.07] : strike.shape === 'vertical' ? [strike.half, 4.6] : [9.5, strike.half];
     const mesh = new THREE.Mesh(
       this.plane,
       new THREE.ShaderMaterial({
         vertexShader: MARK_VERTEX,
         fragmentShader: MARK_FRAGMENT,
-        uniforms: { charge: { value: 0 }, flying: { value: 0 }, extent: { value: new THREE.Vector2(extent[0], extent[1]) }, round_: { value: strike.shape === 'orb' ? 1 : 0 } },
+        uniforms: { charge: { value: 0 }, flying: { value: 0 }, inside_: { value: 0 }, extent: { value: new THREE.Vector2(extent[0], extent[1]) }, round_: { value: strike.shape === 'orb' ? 1 : 0 } },
         transparent: true,
         depthWrite: false,
         side: THREE.DoubleSide,
@@ -129,6 +134,7 @@ export class Strikes {
   update(delta: number, ship: THREE.Vector3, onLaunch: () => void): boolean {
     let hit = false;
     let launched = false;
+    this.threatened = false;
     for (let index = this.flying.length - 1; index >= 0; index -= 1) {
       const item = this.flying[index];
       const before = item.age;
@@ -138,6 +144,9 @@ export class Strikes {
       const flight = (item.age - warn) / FLIGHT_TIME;
       item.mark.material.uniforms.charge.value = charge;
       item.mark.material.uniforms.flying.value = flight > 0 ? 1 : 0;
+      const threatened = strikeHits(item.strike, ship.x, ship.y);
+      item.mark.material.uniforms.inside_.value = THREE.MathUtils.damp(item.mark.material.uniforms.inside_.value, threatened ? 1 : 0, 18, delta);
+      if (threatened && flight < 1 && charge > 0) this.threatened = true;
       if (before < warn && item.age >= warn) launched = true;
       item.object.visible = flight > 0;
       if (flight > 0) {
@@ -182,6 +191,7 @@ export class Strikes {
   }
 
   clear(): void {
+    this.threatened = false;
     while (this.flying.length) this.removeAt(this.flying.length - 1);
   }
 }

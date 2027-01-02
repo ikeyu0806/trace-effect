@@ -1201,7 +1201,7 @@ export class TraceGame {
     boss.style.setProperty('--hp', `${state.hp / spec.hp}`);
     boss.style.setProperty('--loosened', `${battle.exposed ? 1 : Math.min(1, state.loosened / spec.phases[state.phase].guard)}`);
     boss.dataset.posture = battle.exposed ? 'open' : state.posture;
-    bossHint.textContent = battle.exposed ? '中の光を撃つ' : state.posture === 'stagger' ? '輪が外れた' : '輪を撃つと、早く開く';
+    bossHint.textContent = battle.strikes.threatened ? '紅い印から離れる' : battle.exposed ? '中の光を撃つ' : state.posture === 'stagger' ? '輪が外れた' : '輪を撃つと、早く開く';
     if (weakMark.hidden) return;
     const { width, height } = this.renderer.getSize(new THREE.Vector2());
     const center = this.scratch.copy(battle.model.core).project(this.camera);
@@ -1348,11 +1348,12 @@ export class TraceGame {
   private updateShip(delta: number, elapsed: number, { ship }: World): void {
     const { phase, segment } = this.state;
     ship.update(delta, elapsed, {
-      throttle: 1 + Math.min(0.4, Math.abs(this.shipVelocity.x) * 0.03) + (segment === 'depart' ? 0.3 : 0),
+      throttle: 1 + Math.min(0.4, Math.abs(this.shipVelocity.x) * 0.03) + (segment === 'depart' ? 0.3 : segment === 'lookBack' ? 1.8 : 0),
       overdrive: this.state.overdrive > 0,
       invulnerable: this.state.invulnerable > 0 && phase === 'playing',
       pulse: this.groove.pulse * this.motionScale(),
-      weaponColor: ITEM_PRESENTATION[this.state.weapon].color,
+      // 外から船を見る場面では、船首の色を消す。色の付いた先が噴射に見えるため。
+      weaponColor: segment === 'lookBack' ? 0x3a4458 : ITEM_PRESENTATION[this.state.weapon].color,
       worldSpeed: this.worldSpeed,
       camera: this.camera,
       exhaust: this.explosions.glow,

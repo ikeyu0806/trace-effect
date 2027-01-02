@@ -334,7 +334,8 @@ export class PlayerShip {
     this.hull.lineColor.value.lerp(this.weaponColor, Math.min(1, delta * 10));
     this.hull.shot.value = Math.max(0, this.hull.shot.value - delta * 9);
     this.hull.heat.value = Math.max(0, this.hull.heat.value - delta / HEAT_DURATION);
-    const lit = 0.3 + this.hull.shot.value * 0.7 + options.pulse * 0.2;
+    // 撃っていない間は消す。船首の光が噴射に見えて、前後を読み違えるため。
+    const lit = this.hull.shot.value * (0.85 + options.pulse * 0.15);
     this.muzzleGlow.material.color.copy(this.hull.lineColor.value);
     this.muzzleGlow.material.opacity = Math.min(1, lit);
     this.muzzleGlow.scale.setScalar(1.1 + this.hull.shot.value * 1.5);

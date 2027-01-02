@@ -209,7 +209,8 @@
   .toast { position: absolute; inset-block-start: 30%; inset-inline: 0; color: #fff; font-family: var(--serif); font-size: clamp(1.1rem, .9rem + 1vi, 1.9rem); font-weight: 400; letter-spacing: .3em; text-align: center; opacity: 0; text-shadow: var(--veil), 0 0 1.2rem var(--toast-color, var(--accent)); }
   /* ボスの明るい輪が後ろに来ても、上の文字を読めるようにする。知らせは、ボスの名前と弱点から離す。 */
   .hud:has(.boss:not([hidden]))::before { position: absolute; inset: 0 0 auto; z-index: -1; block-size: clamp(9rem, 26dvb, 12rem); background: linear-gradient(to bottom, rgb(6 10 34 / 66%), rgb(6 10 34 / 40%) 60%, transparent); content: ''; }
-  .hud:has(.boss:not([hidden])) .toast { inset-block-start: 60%; }
+  .hud:has(.boss:not([hidden])) .toast { inset-block-start: 56%; inset-inline: 4% auto; }
+  @media (width <= 480px) { .hud:has(.boss:not([hidden])) .toast { inset-block-start: 60%; inset-inline: 0; } }
   .toast.is-shown { animation: toast-pop 1.4s ease-out forwards; }
   .boss { --hp: 1; --loosened: 0; position: absolute; inset-block-start: clamp(4.6rem, 10.5dvb, 6.4rem); inset-inline: 0; display: grid; justify-items: center; gap: .3rem; }
   .boss-name { padding: .05rem .7rem .05rem 1rem; border-radius: 999px; background: rgb(6 9 28 / 62%); font-family: var(--serif); font-size: 1.05rem; letter-spacing: .3em; }

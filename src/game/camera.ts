@@ -112,11 +112,11 @@ export function cinematicShot(state: GameState, ship: Follow, boss: { staggerTim
     }
     case 'lookBack': {
       const t = still ? 1 : ease((time - 0.15) / 2.9);
-      return { ...around(ship, FRONT * t, lerp(9.5, 12.6, t), lerp(1.7, 0.5, t), lerp(still ? 50 : 76, 50, t)), weight: 1 };
+      return { ...around(ship, FRONT * t, lerp(9.5, 12.6, t), lerp(1.7, 2.8, t), lerp(still ? 50 : 76, 50, t)), weight: 1 };
     }
     case 'ahead': {
       const t = still ? 1 : ease(time / 3.4);
-      return { ...around(ship, lerp(FRONT, Math.PI * 2, t), lerp(12.6, 13.4, t), lerp(0.5, 3.1, t), lerp(50, 54, t)), weight: 1 };
+      return { ...around(ship, lerp(FRONT, Math.PI * 2, t), lerp(12.6, 13.4, t), lerp(2.8, 3.1, t), lerp(50, 54, t)), weight: 1 };
     }
   }
 }
