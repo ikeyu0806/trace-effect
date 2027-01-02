@@ -292,15 +292,26 @@ export class TraceGame {
     staging.position.set(0, 0, -40);
     staging.add(...world.hazards.samples(), ...world.items.samples(), ...world.weapons.samples(), ...world.boss.strikes.samples(), this.scenery.boulder.clone(true));
     this.scene.add(staging);
-    const changed: { object: THREE.Object3D; visible: boolean; culled: boolean }[] = [];
-    this.scene.traverse((object) => {
-      changed.push({ object, visible: object.visible, culled: object.frustumCulled });
-      object.visible = true;
-      object.frustumCulled = false;
+    const showAll = (task: () => void): void => {
+      const changed: { object: THREE.Object3D; visible: boolean; culled: boolean }[] = [];
+      this.scene.traverse((object) => {
+        changed.push({ object, visible: object.visible, culled: object.frustumCulled });
+        object.visible = true;
+        object.frustumCulled = false;
+      });
+      task();
+      for (const { object, visible, culled } of changed) Object.assign(object, { visible, frustumCulled: culled });
+    };
+    // 後処理の描画先へ描くときのshaderを作る。画面へ直接描くときのものとは別になる。
+    let ready: Promise<unknown> = Promise.resolve();
+    showAll(() => {
+      this.renderer.setRenderTarget(this.post.sceneTarget);
+      ready = this.renderer.compileAsync(this.scene, this.camera);
+      this.renderer.setRenderTarget(null);
     });
-    await this.renderer.compileAsync(this.scene, this.camera);
-    this.post.render();
-    for (const { object, visible, culled } of changed) Object.assign(object, { visible, frustumCulled: culled });
+    await ready;
+    // 待つ間にも毎コマの更新が物を隠すので、描く直前にもう一度全部を見せる。
+    showAll(() => this.post.render());
     staging.removeFromParent();
   }
 
@@ -1320,7 +1331,7 @@ export class TraceGame {
         }
       }
       this.scenery.travel = this.travel;
-      this.scenery.update(delta, this.state, this.worldSpeed);
+      this.scenery.update(delta, this.state, this.worldSpeed, this.reducedMotion.matches);
       this.fog.color.copy(this.scenery.air.fog.value);
       this.fog.density = this.scenery.air.fogDensity.value * 0.6;
       if (world) this.updateShip(delta, elapsed, world);

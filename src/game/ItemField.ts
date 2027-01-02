@@ -168,12 +168,12 @@ export class ItemField {
     item.tag.remove();
   }
 
-  /** 取ったアイテムの形が、自機の所で大きく開いて消える。 */
+  /** 取ったアイテムの形が、自機の所で開いて消える。 */
   private readonly opened: { object: THREE.Object3D; age: number }[] = [];
 
   showPickup(kind: ItemKind, position: THREE.Vector3): void {
     const object = this.templates[kind].clone(true);
-    object.position.copy(position).add(new THREE.Vector3(0, 0.4, 0.6));
+    object.position.copy(position).add(new THREE.Vector3(0, 1.8, 0.6));
     this.scene.add(object);
     this.opened.push({ object, age: 0 });
   }
@@ -183,9 +183,9 @@ export class ItemField {
       const item = this.opened[index];
       item.age += delta;
       const t = item.age / 0.55;
-      item.object.position.lerp(shipPosition, 0.2);
+      item.object.position.lerp(this.projectedEdge.copy(shipPosition).setY(shipPosition.y + 1.8), 0.2);
       // 大きく開いてから、細い光の筋に縮んで消える。
-      const grow = 0.5 + 2 * (1 - Math.pow(1 - Math.min(1, t * 1.6), 3));
+      const grow = 0.5 + 1.1 * (1 - Math.pow(1 - Math.min(1, t * 1.6), 3));
       item.object.scale.set(grow * Math.max(0.001, 1 - Math.max(0, t - 0.55) * 2.2), grow, grow);
       if (t < 1) continue;
       item.object.removeFromParent();

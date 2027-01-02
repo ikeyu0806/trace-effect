@@ -347,7 +347,9 @@
   /* 下の端に置くと自機の尾を隠すので、得点と連続撃破の下へ上げる。 */
   .weapon { inset-block: 9.4rem auto; padding: 0; gap: .15rem .5rem; }
   .weapon-icon { inline-size: 2.6rem; block-size: 2.6rem; padding: .25rem; }
-  .boss { inset-block-start: 13.6rem; }
+  /* ボス戦では、弱点に文字が重ならないよう、ボスの帯を得点のすぐ下へ、武器を下の端へ移す。 */
+  .boss { inset-block-start: 8.2rem; }
+  .hud:has(.boss:not([hidden])) .weapon { inset-block: auto 2.6rem; }
   .hud:has(.boss:not([hidden]))::before { block-size: 20rem; }
 }
 @media (prefers-reduced-motion: reduce) { button, .life, .progress i { transition: none; } body.is-hit .impact, .weak-mark, .threat-marker { animation: none; } }

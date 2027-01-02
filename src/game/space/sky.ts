@@ -36,9 +36,11 @@ vec3 stars(vec3 d) {
     vec3 h = hash33(cell + float(layer) * 19.0);
     float on = step(layer == 2 ? 0.80 : 0.90, hash13(cell + 7.3));
     float r = length(fract(p) - 0.5 - (h - 0.5) * 0.5);
-    float size = layer == 0 ? 0.075 : layer == 1 ? 0.13 : 0.24;
-    float power = mix(0.25, 2.6, pow(h.x, 5.0));
-    sum += on * power * smoothstep(size, 0.0, r) * mix(vec3(0.72, 0.84, 1.15), vec3(1.15, 0.92, 0.82), h.y);
+    float size = layer == 0 ? 0.13 : layer == 1 ? 0.13 : 0.24;
+    float power = mix(0.25, layer == 0 ? 1.5 : 2.2, pow(h.x, 5.0));
+    float spot = smoothstep(size, 0.0, r);
+    // 明るい星が四角い点に見えないよう、中心だけを光らせて外へ薄くぼかす。
+    sum += on * power * (layer == 0 ? spot * spot * spot : spot) * mix(vec3(0.72, 0.84, 1.15), vec3(1.15, 0.92, 0.82), h.y);
   }
   return sum;
 }

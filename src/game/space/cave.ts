@@ -19,9 +19,9 @@ export interface CaveUniforms {
 
 /** 入口は外へ向かって開く。月の側の穴も、この大きさに合わせる。 */
 const FLARE = 1.2;
-const ACROSS = 88;
-const ROWS = 156;
-const STEP = 2.3;
+const ACROSS = 60;
+const ROWS = 240;
+const STEP = 1.5;
 
 const RIDGE = 'float ridge(vec3 p) { return 1.0 - abs(valueNoise(p) * 2.0 - 1.0); }';
 
@@ -82,7 +82,7 @@ function walls(air: Air, cave: CaveUniforms): THREE.Mesh {
           float cloud = fbm(vRaw * 0.16 + into * 1.2, 3);
           float sky = smoothstep(0.42, 0.02, top);
           float pane = hash13(floor(n * 6.0) + 3.0);
-          vec3 color = mix(vec3(0.002, 0.010, 0.040), vec3(0.008, 0.085, 0.19), smoothstep(0.25, 0.75, cloud)) * (0.30 + 1.25 * sky) * (0.55 + 0.9 * pane);
+          vec3 color = mix(vec3(0.002, 0.010, 0.040), vec3(0.008, 0.085, 0.19), smoothstep(0.25, 0.75, cloud)) * (0.30 + 1.25 * sky) * (0.80 + 0.42 * pane);
           color += deep * (0.30 + 0.9 * sky);
           vec3 h = normalize(normalize(vec3(0.15, 0.9, -0.35)) + v);
           color += vec3(0.75, 0.92, 1.1) * pow(max(dot(b, h), 0.0), 46.0) * 0.42 * (0.10 + sky);
@@ -159,7 +159,7 @@ function ice(air: Air): THREE.ShaderMaterial {
  * 当たる氷の印。白く光る縁は、当たる物にだけ付ける。
  * 飾りの氷は縁を光らせず、暗いまま船の通り道の外に置く。
  */
-const SOLID_EDGE = new THREE.Color(1.15, 1.7, 2.1);
+const SOLID_EDGE = new THREE.Color(0.85, 1.2, 1.45);
 const edgeMaterial = new THREE.LineBasicMaterial({ color: SOLID_EDGE });
 
 /** 当たる氷の塊（環の上を漂う）。半径1。 */

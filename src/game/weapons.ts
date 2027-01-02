@@ -17,9 +17,9 @@ export interface WeaponLevelSpec {
 export const WEAPON_SPECS: Record<WeaponId, readonly WeaponLevelSpec[]> = {
   // 近い相手に強い。散るので、遠いほど当たる数が減り、先は届かない。
   meteor: [
-    { interval: 0.17, damage: 1, count: 4, width: 0.085, range: 62, speed: 98 },
-    { interval: 0.15, damage: 1, count: 5, width: 0.09, range: 66, speed: 98 },
-    { interval: 0.13, damage: 1.1, count: 6, width: 0.095, range: 70, speed: 98 },
+    { interval: 0.17, damage: 1, count: 4, width: 0.07, range: 62, speed: 98 },
+    { interval: 0.15, damage: 1, count: 5, width: 0.065, range: 66, speed: 98 },
+    { interval: 0.13, damage: 1.1, count: 6, width: 0.058, range: 70, speed: 98 },
   ],
   // 衛星の数だけ、別々の相手を同時に追う。
   satellite: [
@@ -48,7 +48,7 @@ export const WEAPON_SPECS: Record<WeaponId, readonly WeaponLevelSpec[]> = {
 };
 
 /** ボス1体へ当てたときの効き目。どの武器でも、倒すまでの時間が大きく離れないようにする。 */
-export const BOSS_POWER: Record<WeaponId, number> = { meteor: 0.62, satellite: 1.25, comet: 1.25, gravity: 1.9, constellation: 1.35 };
+export const BOSS_POWER: Record<WeaponId, number> = { meteor: 0.7, satellite: 1.25, comet: 1.5, gravity: 2.5, constellation: 1.35 };
 
 /** つなぐ相手が足りない星座は、残りの分だけ同じ相手へ深くつながる。 */
 export function linkDepth(links: number, linked: number): number {

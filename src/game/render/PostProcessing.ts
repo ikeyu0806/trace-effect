@@ -83,6 +83,12 @@ export class PostProcessing {
     );
     highPass.needsUpdate = true;
     highPass.uniforms.smoothWidth.value = 0.35;
+    // 元のぼかしは釣り鐘の途中で切れていて、小さな光のまわりが四角くなる。端で0に近づくよう、幅を絞る。
+    for (const { uniforms } of this.bloom.separableBlurMaterials) {
+      const { length } = uniforms.gaussianCoefficients.value;
+      const sigma = length * 0.42;
+      uniforms.gaussianCoefficients.value = Array.from({ length }, (_, index) => Math.exp((-0.5 * index * index) / (sigma * sigma)));
+    }
     this.composer.addPass(this.bloom);
     this.cinematic = new ShaderPass(CINEMATIC_SHADER);
     this.composer.addPass(this.cinematic);
@@ -104,6 +110,11 @@ export class PostProcessing {
     uniforms.impact.value = impact;
     uniforms.nova.value = nova;
     this.bloom.strength = 0.85 + bloomBoost;
+  }
+
+  /** 場面を描く先。 */
+  get sceneTarget(): THREE.WebGLRenderTarget {
+    return this.composer.readBuffer;
   }
 
   render(): void {

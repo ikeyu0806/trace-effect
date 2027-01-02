@@ -116,7 +116,7 @@ export class Scenery {
     this.sky.uniforms.wave.value = 0;
   }
 
-  update(delta: number, state: GameState, speed: number): void {
+  update(delta: number, state: GameState, speed: number, still = false): void {
     const { air, cave, sky } = this;
     const { segment, segmentTime: time, elapsed } = state;
     air.time.value += delta;
@@ -168,7 +168,8 @@ export class Scenery {
     const ahead = segment === 'ahead' ? ease(time / SEGMENT_TIME.ahead) : state.phase === 'complete' ? 1 : 0;
     u.seaR.value = segment === 'ahead' || (segment === 'lookBack' && time > 2) ? THREE.MathUtils.lerp(1.7, 3.6, ahead) : 0;
     u.seaAt.value.set(THREE.MathUtils.lerp(1.2, 2.6, ahead), THREE.MathUtils.lerp(1.5, 0.6, ahead), -10);
-    if (segment === 'ahead' && time > 1.6) {
+    // 視差軽減では、視点が一度に替わるので、光もすぐ替える。
+    if (segment === 'ahead' && (still || time > 1.6)) {
       u.globeR.value = 0;
       air.sun.value.set(-0.75, 0.45, 0.10).normalize();
     }

@@ -186,7 +186,10 @@ export class Explosions {
 
   /** 撃破時の大爆発。sizeは飛来物の半径、driftは飛来物の移動速度（爆風も流れる）。 */
   explode(position: THREE.Vector3, size: number, style: ExplosionStyle, drift: THREE.Vector3): void {
-    const colors = STYLE_COLORS[style];
+    // 船のすぐ前で弾けると画面が白く飛ぶので、近いほど光を弱める。
+    const soft = 1 - 0.62 * THREE.MathUtils.smoothstep(position.z, -28, -4);
+    const base = STYLE_COLORS[style];
+    const colors = { ...base, hot: base.hot.clone().multiplyScalar(soft), cool: base.cool.clone().multiplyScalar(soft), ring: base.ring.clone().multiplyScalar(soft) };
     const fireballCount = style === 'ship' ? 5 : 3;
     for (let index = 0; index < fireballCount; index += 1) {
       const offset = this.scratch.randomDirection().multiplyScalar(size * 0.45 * Math.random());
@@ -227,7 +230,7 @@ export class Explosions {
         size: size * 1.4,
         sizeEnd: size * 4.5,
         color: hazeColor,
-        alpha: 0.3,
+        alpha: 0.15,
         drag: 0.8,
       });
     }
