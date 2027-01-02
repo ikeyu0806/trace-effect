@@ -70,7 +70,7 @@ export class PostProcessing {
     this.composer = new EffectComposer(renderer, target);
     this.composer.addPass(new RenderPass(scene, camera));
     this.bloom = new UnrealBloomPass(new THREE.Vector2(1, 1), 0.85, 0.42, 1.0);
-    // つぼみの口の光など、極端なHDR画素が低解像度mipで四角く広がらないよう、bloom入力の輝度を頭打ちにする。
+    // ボスの中の光など、極端なHDR画素が低解像度mipで四角く広がらないよう、bloom入力の輝度を頭打ちにする。
     const highPass = this.bloom.materialHighPassFilter;
     highPass.fragmentShader = highPass.fragmentShader.replace(
       'gl_FragColor = mix( outputColor, texel, alpha );',

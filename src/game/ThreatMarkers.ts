@@ -13,7 +13,7 @@ export class ThreatMarkers {
   update(hazards: readonly Hazard[], ship: THREE.Vector3, shipRadius: number, camera: THREE.Camera, width: number, height: number): void {
     let used = 0;
     for (const hazard of hazards) {
-      if (hazard.hp <= 0 || !isThreat(hazard.position, hazard.velocity, hazard.radius, ship, shipRadius)) continue;
+      if (hazard.hp <= 0 || !isThreat(hazard.lane, hazard.velocity, hazard.radius, ship, shipRadius)) continue;
       this.center.copy(hazard.position).project(camera);
       if (this.center.z >= 1) continue;
       this.edge.copy(hazard.position);

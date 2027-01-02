@@ -1,19 +1,19 @@
 import { GAME_CONFIG, type ItemKind, type WeaponId, WEAPON_IDS } from './config';
-import { hasBoss, isLastStage, stageAt } from './stages';
+import { legAt, legOf, ROUTE_TIME } from './flight';
 
-export type GamePhase = 'ready' | 'playing' | 'paused' | 'approach' | 'gameover' | 'complete';
+export type GamePhase = 'ready' | 'playing' | 'paused' | 'gameover' | 'complete';
 
 /**
- * ステージの中の流れ。route=道中、bossIntro=登場、boss=ボス戦、bossDown=撃破、
- * depart=光へ入る、arrive=次の場所を見渡す。当たり判定があるのはrouteとbossだけ。
+ * 一つの惑星の中の流れ。route=道中、bossIntro=登場、boss=ボス戦、bossDown=惑星が起きる、
+ * depart=洞窟から飛び出す、lookBack=起きた惑星を振り返る、ahead=次の惑星へ近づく。当たり判定があるのはrouteとbossだけ。
  */
-export type Segment = 'route' | 'bossIntro' | 'boss' | 'bossDown' | 'depart' | 'arrive';
+export type Segment = 'route' | 'bossIntro' | 'boss' | 'bossDown' | 'depart' | 'lookBack' | 'ahead';
 
-export const SEGMENT_TIME: Record<Exclude<Segment, 'route' | 'boss'>, number> = { bossIntro: 5.625, bossDown: 5.2, depart: 2.6, arrive: 4.2 };
+export const SEGMENT_TIME: Record<Exclude<Segment, 'route' | 'boss'>, number> = { bossIntro: 5.625, bossDown: 8, depart: 5, lookBack: 8.5, ahead: 7 };
 
-/** ステージに入った時点の控え。ページを開いている間だけ持つ。 */
+/** やり直せる所の控え。ページを開いている間だけ持つ。elapsedは道中の先頭からの秒。 */
 export interface Checkpoint {
-  stage: number;
+  elapsed: number;
   weapon: WeaponId;
   weaponLevel: number;
   novaStock: number;
@@ -24,10 +24,9 @@ export interface Checkpoint {
 
 export interface GameState {
   phase: GamePhase;
-  stage: number;
   segment: Segment;
   segmentTime: number;
-  /** このステージからやり直した回数。 */
+  /** 途中からやり直した回数。 */
   retries: number;
   checkpoint: Checkpoint;
   lives: number;
@@ -51,18 +50,17 @@ export type CollisionOutcome = 'ignored' | 'shieldBroken' | 'lifeLost' | 'gameov
 export function createGameState(): GameState {
   return {
     phase: 'ready',
-    stage: 0,
     segment: 'route',
     segmentTime: 0,
     retries: 0,
-    checkpoint: { stage: 0, weapon: 'pollen', weaponLevel: 1, novaStock: 1, score: 0, kills: 0, extendsAwarded: 0 },
+    checkpoint: { elapsed: 0, weapon: 'meteor', weaponLevel: 1, novaStock: 1, score: 0, kills: 0, extendsAwarded: 0 },
     lives: GAME_CONFIG.startLives,
     depth: 0,
     elapsed: 0,
     score: 0,
     combo: 0,
     comboTimer: 0,
-    weapon: 'pollen',
+    weapon: 'meteor',
     weaponLevel: 1,
     shield: false,
     novaStock: 1,
@@ -123,7 +121,7 @@ export function resolveCollision(state: GameState): { state: GameState; outcome:
     ...state,
     lives,
     depth: Math.max(0, state.depth - 1),
-    weapon: droppedLevel <= 0 ? 'pollen' : state.weapon,
+    weapon: droppedLevel <= 0 ? 'meteor' : state.weapon,
     weaponLevel: Math.max(1, droppedLevel),
     combo: 0,
     comboTimer: 0,
@@ -152,15 +150,15 @@ export function collectItem(state: GameState, kind: ItemKind): GameState {
     return { ...state, weapon: kind };
   }
   switch (kind) {
-    case 'skin':
+    case 'film':
       return state.shield ? awardScore(state, 500) : { ...state, shield: true };
-    case 'bulb':
+    case 'morningStar':
       return state.lives >= GAME_CONFIG.maxLives ? awardScore(state, 2000) : { ...state, lives: state.lives + 1 };
-    case 'bloom':
+    case 'supernova':
       return state.novaStock >= GAME_CONFIG.maxNovaStock
         ? awardScore(state, 1000)
         : { ...state, novaStock: state.novaStock + 1 };
-    case 'dew':
+    case 'swingby':
       return { ...state, overdrive: GAME_CONFIG.overdriveDuration };
   }
 }
@@ -184,13 +182,8 @@ function enterSegment(state: GameState, segment: Segment): GameState {
 }
 
 function takeCheckpoint(state: GameState): GameState {
-  const { stage, weapon, weaponLevel, novaStock, score, kills, extendsAwarded } = state;
-  return { ...state, checkpoint: { stage, weapon, weaponLevel, novaStock, score, kills, extendsAwarded } };
-}
-
-/** 道中かボスを終えたあとの行き先。最後のステージなら、花が開く場面へ移る。 */
-function leaveStage(state: GameState): GameState {
-  return isLastStage(state.stage) ? { ...enterSegment(state, 'depart'), phase: 'approach' } : enterSegment(state, 'depart');
+  const { elapsed, weapon, weaponLevel, novaStock, score, kills, extendsAwarded } = state;
+  return { ...state, checkpoint: { elapsed, weapon, weaponLevel, novaStock, score, kills, extendsAwarded } };
 }
 
 export function advanceFlight(state: GameState, delta: number): GameState {
@@ -208,21 +201,23 @@ export function advanceFlight(state: GameState, delta: number): GameState {
   };
   switch (next.segment) {
     case 'route': {
-      const { duration } = stageAt(next.stage);
-      next.elapsed = Math.min(duration, next.elapsed + step);
-      if (next.elapsed < duration) return next;
-      return hasBoss(next.stage) ? enterSegment(next, 'bossIntro') : leaveStage(next);
+      next.elapsed = Math.min(ROUTE_TIME, next.elapsed + step);
+      // 氷の月へ向かう所で控えを取り、ボスで負けても、ここから飛び直せるようにする。
+      if (legAt(state.elapsed).id === 'ring' && legAt(next.elapsed).id === 'dive') return takeCheckpoint({ ...next, elapsed: legOf('dive').from });
+      return next.elapsed < ROUTE_TIME ? next : enterSegment(next, 'bossIntro');
     }
     case 'boss':
       return next;
     case 'bossIntro':
       return next.segmentTime >= SEGMENT_TIME.bossIntro ? enterSegment(next, 'boss') : next;
     case 'bossDown':
-      return next.segmentTime >= SEGMENT_TIME.bossDown ? leaveStage(next) : next;
+      return next.segmentTime >= SEGMENT_TIME.bossDown ? enterSegment(next, 'depart') : next;
     case 'depart':
-      return next.segmentTime >= SEGMENT_TIME.depart ? takeCheckpoint(enterSegment({ ...next, stage: next.stage + 1, elapsed: 0 }, 'arrive')) : next;
-    case 'arrive':
-      return next.segmentTime >= SEGMENT_TIME.arrive ? enterSegment(next, 'route') : next;
+      return next.segmentTime >= SEGMENT_TIME.depart ? enterSegment(next, 'lookBack') : next;
+    case 'lookBack':
+      return next.segmentTime >= SEGMENT_TIME.lookBack ? enterSegment(next, 'ahead') : next;
+    case 'ahead':
+      return next.segmentTime >= SEGMENT_TIME.ahead ? { ...next, phase: 'complete' } : next;
   }
 }
 
@@ -233,12 +228,12 @@ export function defeatBoss(state: GameState, points: number): GameState {
 }
 
 /**
- * 入った時点の武器と得点へ戻し、残機だけは3にそろえて、そのステージの頭から始める。
- * ステージ1だけは最初から始めるのと同じなので、やり直しに数えない。
+ * 控えを取った時点の武器と得点へ戻し、残機だけは3にそろえて、そこから飛び直す。
+ * 控えが先頭のままなら最初から始めるのと同じなので、やり直しに数えない。
  */
 export function retryStage(state: GameState): GameState {
   const { checkpoint } = state;
-  return { ...createGameState(), ...checkpoint, checkpoint, segment: checkpoint.stage > 0 ? 'arrive' : 'route', retries: checkpoint.stage > 0 ? state.retries + 1 : state.retries };
+  return { ...createGameState(), ...checkpoint, checkpoint, retries: checkpoint.elapsed > 0 ? state.retries + 1 : state.retries };
 }
 
 /** クリアの得点。やり直した飛行は残機がそろえられているので、残機の得点を付けない。 */

@@ -1,14 +1,20 @@
 import { describe, expect, it } from 'vitest';
-import { STAGES } from '../stages';
+import { LEGS } from '../flight';
 import { beatAt, beatPulse, BEATS_PER_BAR, BPM, grooveAt, SECONDS_PER_BEAT, sectionAt, STEPS_PER_BAR, stepsToSchedule, stepTime } from './beat';
 
 describe('beat clock', () => {
-  it('fits every route into exactly 30 bars, with the vista on the break', () => {
-    for (const { duration, vista } of STAGES) {
-      expect(beatAt(duration + 1e-6)).toMatchObject({ index: 120, bar: 30 });
-      expect(sectionAt(beatAt(vista[0] + 1e-6).bar).id).toBe('break');
-      expect(sectionAt(beatAt(vista[1] + 1e-6).bar).id).toBe('drop');
+  it('drops the kick while the view is changing, and brings it back after', () => {
+    for (const { from, calm } of LEGS) {
+      const { bar, phase } = beatAt(from + 1e-6);
+      expect(phase).toBeLessThan(0.01);
+      expect(sectionAt(bar).kick).toBe(!calm);
     }
+    expect(beatAt(LEGS[LEGS.length - 1].to + 1e-6).bar).toBe(49);
+  });
+
+  it('adds the layers back one by one when the planet wakes', () => {
+    const layers = [0, 1, 3, 5].map((bar) => Object.values(sectionAt(bar, 'wake')).filter((value) => value === true).length);
+    for (let index = 1; index < layers.length; index += 1) expect(layers[index]).toBeGreaterThan(layers[index - 1]);
   });
 
   it('stays below three pulses per second', () => {
@@ -38,10 +44,10 @@ describe('pulse', () => {
   });
 
   it('does not pulse in the break, where the kick drops out', () => {
-    const section = sectionAt(16);
+    const section = sectionAt(10);
     expect(section.kick).toBe(false);
-    expect(grooveAt((16 * BEATS_PER_BAR + 0.08) * SECONDS_PER_BEAT)).toMatchObject({ pulse: 0, active: true });
-    expect(grooveAt((20 * BEATS_PER_BAR + 0.08) * SECONDS_PER_BEAT).pulse).toBeGreaterThan(0.8);
+    expect(grooveAt((10 * BEATS_PER_BAR + 0.08) * SECONDS_PER_BEAT)).toMatchObject({ pulse: 0, active: true });
+    expect(grooveAt((14 * BEATS_PER_BAR + 0.08) * SECONDS_PER_BEAT).pulse).toBeGreaterThan(0.8);
   });
 
   it('keeps the last section when the flight runs past the song', () => {

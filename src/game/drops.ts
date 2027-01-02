@@ -15,10 +15,10 @@ export function dropWeights(state: GameState): DropWeight[] {
     kind,
     weight: kind === state.weapon ? (state.weaponLevel >= GAME_CONFIG.maxWeaponLevel ? 4 : 14) : 9,
   }));
-  weights.push({ kind: 'skin', weight: state.shield ? 3 : 12 });
-  weights.push({ kind: 'bulb', weight: state.lives >= GAME_CONFIG.maxLives ? 1 : state.lives <= 1 ? 8 : 4 });
-  weights.push({ kind: 'bloom', weight: state.novaStock >= GAME_CONFIG.maxNovaStock ? 2 : 9 });
-  weights.push({ kind: 'dew', weight: state.overdrive > 0 ? 4 : 10 });
+  weights.push({ kind: 'film', weight: state.shield ? 3 : 12 });
+  weights.push({ kind: 'morningStar', weight: state.lives >= GAME_CONFIG.maxLives ? 1 : state.lives <= 1 ? 8 : 4 });
+  weights.push({ kind: 'supernova', weight: state.novaStock >= GAME_CONFIG.maxNovaStock ? 2 : 9 });
+  weights.push({ kind: 'swingby', weight: state.overdrive > 0 ? 4 : 10 });
   return weights;
 }
 

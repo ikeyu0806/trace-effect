@@ -10,17 +10,17 @@
     color-scheme: dark;
     font-family: Inter, ui-sans-serif, system-ui, sans-serif;
     color: var(--ink);
-    background: #0a2c3c;
+    background: #070b20;
     font-synthesis: none;
     --ink: #fbfffd;
-    --accent: #fff2c8;
+    --accent: #cfe2ff;
     --muted: #d3e8ec;
     --line: rgb(232 250 255 / 42%);
-    --glass: rgb(12 48 66 / 52%);
-    --shade: rgb(7 34 52 / 74%);
+    --glass: rgb(20 30 72 / 52%);
+    --shade: rgb(6 9 30 / 74%);
     --serif: 'Hiragino Mincho ProN', 'Yu Mincho', 'Noto Serif JP', serif;
-    /* 明るい花びらの上でも読めるよう、文字の後ろへ水の色の影を敷く。 */
-    --veil: 0 0 .5rem rgb(6 32 50 / 88%), 0 0 1.4rem rgb(6 32 50 / 62%);
+    /* 明るい惑星や氷の上でも読めるよう、文字の後ろへ夜の色の影を敷く。 */
+    --veil: 0 0 .5rem rgb(5 9 30 / 88%), 0 0 1.4rem rgb(5 9 30 / 62%);
   }
 
   html, body, #app { inline-size: 100%; block-size: 100%; overflow: hidden; }
@@ -40,7 +40,7 @@
     transition: transform 160ms ease, background-color 160ms ease, border-color 160ms ease;
   }
 
-  button:hover { transform: translateY(-2px); border-color: rgb(255 246 214 / 84%); background: rgb(18 68 90 / 72%); }
+  button:hover { transform: translateY(-2px); border-color: rgb(255 246 214 / 84%); background: rgb(34 50 110 / 72%); }
   button:focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; }
   kbd { padding: .18em .45em; border: 1px solid var(--line); border-radius: .25rem; color: var(--ink); background: var(--glass); font: inherit; }
 }
@@ -57,7 +57,7 @@
     background: radial-gradient(circle at 50% 46%, transparent, var(--shade));
   }
 
-  .loading { letter-spacing: .08em; background: radial-gradient(circle at 50% 45%, #1d5866, #0a2c3c 62%); }
+  .loading { letter-spacing: .08em; background: radial-gradient(circle at 50% 45%, #1c2a5c, #070b20 62%); }
   .intro { place-content: end center; padding-block-end: clamp(3rem, 9dvb, 7rem); background: linear-gradient(to top, var(--shade) 30%, transparent 78%); }
   .intro-copy { text-shadow: var(--veil); display: grid; justify-items: center; gap: 1.2rem; }
 
@@ -79,7 +79,7 @@
     padding: .28rem;
     border: 1px solid color-mix(in srgb, var(--item-color) 75%, transparent);
     border-radius: 50%;
-    background: rgb(3 20 34 / 82%);
+    background: rgb(6 9 28 / 82%);
   }
   .legend b { align-self: end; font-size: .84rem; font-weight: 600; letter-spacing: .08em; }
   .legend span { align-self: start; color: color-mix(in srgb, var(--item-color) 62%, #fff); font-size: .7rem; letter-spacing: .06em; }
@@ -108,7 +108,26 @@
     will-change: transform;
   }
   @keyframes threat-pulse { from { opacity: .55; } to { opacity: 1; } }
-  .passage { position: fixed; inset: 0; z-index: 1; pointer-events: none; opacity: 0; background: radial-gradient(circle at 58% 42%, #fffdf2, #f6eed0 60%, #dfeee0); }
+/* 自動照準の印。赤い枠の警告とは、色も形も変える。 */
+  .aim-mark {
+    --size: 40px;
+    position: fixed;
+    inset-block-start: 0;
+    inset-inline-start: 0;
+    z-index: 1;
+    inline-size: var(--size);
+    block-size: var(--size);
+    pointer-events: none;
+    will-change: transform;
+  }
+  .aim-mark i {
+    position: absolute;
+    inset: 14.6%;
+    border: 2px solid #7ff0ff;
+    box-shadow: 0 0 0 1px rgb(3 20 40 / 75%), inset 0 0 0 1px rgb(3 20 40 / 60%), 0 0 .7rem rgb(90 220 255 / 75%);
+    rotate: 45deg;
+  }
+  .aim-mark[data-locked='false'] { opacity: .5; }
   .weak-mark {
     --size: 90px;
     position: fixed;
@@ -134,7 +153,7 @@
     border: 1px solid var(--item-color);
     border-radius: 999px;
     color: #fff;
-    background: color-mix(in srgb, var(--item-color) 30%, rgb(4 24 40 / 76%));
+    background: color-mix(in srgb, var(--item-color) 30%, rgb(6 10 32 / 76%));
     box-shadow: 0 0 .7rem color-mix(in srgb, var(--item-color) 60%, transparent);
     font-size: .6rem;
     font-weight: 700;
@@ -153,7 +172,7 @@
     background: linear-gradient(to bottom, #fff, #dbe8f4);
     /* 上から見た自機の影。実寸で尾がかすれないよう、二枚の尾羽を少し太らせる。まっすぐな隙間は操縦席、尾の間は流れる光。 */
     mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 18 28'%3E%3Cpath d='M9.1 0.5L11.5 7.5L6.5 7.5L8.9 0.5L9.0 0.5ZM12.0 8.9L12.6 11.0L13.1 13.4L13.4 15.1L13.4 16.4L13.4 17.8L13.0 21.2L13.0 22.5L13.1 23.5L13.6 24.7L15.0 26.9L15.2 27.4L15.2 27.5L15.0 27.5L14.5 27.2L12.9 25.7L12.0 24.6L11.5 23.6L11.0 22.6L9.8 18.7L9.4 18.2L9.0 18.0L8.5 18.2L8.2 18.8L7.0 22.5L6.6 23.6L6.0 24.5L5.1 25.7L3.5 27.2L3.0 27.5L2.9 27.5L2.8 27.4L3.0 26.9L4.4 24.7L4.9 23.5L5.0 22.5L5.0 21.2L4.6 17.8L4.6 16.3L4.6 15.0L4.9 13.4L5.5 10.8L6.0 8.9Z'/%3E%3Cpath opacity='.7' d='M9 20L9.5 21.2L11 24.3L12.1 26.8L5.9 26.8L7 24.3L8.5 21.2Z'/%3E%3C/svg%3E") center / contain no-repeat;
-    filter: drop-shadow(0 0 1px rgb(6 32 50)) drop-shadow(0 0 .3rem rgb(6 32 50 / 90%));
+    filter: drop-shadow(0 0 1px rgb(5 9 30)) drop-shadow(0 0 .3rem rgb(5 9 30 / 90%));
     transition: opacity 220ms ease, transform 220ms ease;
   }
   .life.is-lost { opacity: .14; transform: scale(.7); filter: none; }
@@ -176,31 +195,31 @@
     gap: .3rem .8rem;
     padding: .7rem 0;
   }
-  .weapon-icon { grid-row: span 2; inline-size: 3.6rem; block-size: 3.6rem; padding: .35rem; border: 1px solid color-mix(in srgb, var(--item-color) 75%, transparent); border-radius: 50%; background: rgb(3 20 34 / 72%); }
+  .weapon-icon { grid-row: span 2; inline-size: 3.6rem; block-size: 3.6rem; padding: .35rem; border: 1px solid color-mix(in srgb, var(--item-color) 75%, transparent); border-radius: 50%; background: rgb(6 9 28 / 72%); }
   .weapon-name { display: flex; align-items: baseline; gap: .7rem; color: #fff; }
   .weapon-name b { font-size: clamp(1.05rem, .95rem + .4vi, 1.35rem); font-weight: 650; letter-spacing: .1em; }
   .weapon-name span { color: color-mix(in srgb, var(--item-color) 60%, #fff); font-size: .74rem; letter-spacing: .08em; }
   .weapon-level { display: flex; gap: .3rem; }
-  .weapon-level i { inline-size: 1.4rem; block-size: .3rem; border-radius: 999px; background: var(--item-color); box-shadow: 0 0 0 1px rgb(6 32 50 / 70%); }
+  .weapon-level i { inline-size: 1.4rem; block-size: .3rem; border-radius: 999px; background: var(--item-color); box-shadow: 0 0 0 1px rgb(5 9 30 / 70%); }
   .weapon-level i.is-empty { opacity: .34; }
   .overdrive { grid-column: 1 / 3; position: relative; inline-size: 9rem; block-size: .9rem; margin-block-start: .2rem; border: 1px solid rgb(111 242 234 / 60%); border-radius: 999px; background: var(--glass); overflow: hidden; }
   .overdrive i { position: absolute; inset: 0; transform-origin: left; transform: scaleX(var(--overdrive, 1)); background: linear-gradient(to right, rgb(40 170 190 / 80%), rgb(150 250 240 / 88%)); }
   .overdrive span { position: relative; display: block; color: #02222a; font-size: .6rem; font-weight: 800; letter-spacing: .16em; line-height: .9rem; text-shadow: none; text-align: center; }
 
   .toast { position: absolute; inset-block-start: 30%; inset-inline: 0; color: #fff; font-family: var(--serif); font-size: clamp(1.1rem, .9rem + 1vi, 1.9rem); font-weight: 400; letter-spacing: .3em; text-align: center; opacity: 0; text-shadow: var(--veil), 0 0 1.2rem var(--toast-color, var(--accent)); }
-  /* ボスの淡い花びらが後ろに来ても、上の文字を読めるようにする。知らせは、ボスの名前と弱点から離す。 */
-  .hud:has(.boss:not([hidden]))::before { position: absolute; inset: 0 0 auto; z-index: -1; block-size: clamp(9rem, 26dvb, 12rem); background: linear-gradient(to bottom, rgb(6 26 44 / 66%), rgb(6 26 44 / 40%) 60%, transparent); content: ''; }
+  /* ボスの明るい輪が後ろに来ても、上の文字を読めるようにする。知らせは、ボスの名前と弱点から離す。 */
+  .hud:has(.boss:not([hidden]))::before { position: absolute; inset: 0 0 auto; z-index: -1; block-size: clamp(9rem, 26dvb, 12rem); background: linear-gradient(to bottom, rgb(6 10 34 / 66%), rgb(6 10 34 / 40%) 60%, transparent); content: ''; }
   .hud:has(.boss:not([hidden])) .toast { inset-block-start: 60%; }
   .toast.is-shown { animation: toast-pop 1.4s ease-out forwards; }
   .boss { --hp: 1; --loosened: 0; position: absolute; inset-block-start: clamp(4.6rem, 10.5dvb, 6.4rem); inset-inline: 0; display: grid; justify-items: center; gap: .3rem; }
-  .boss-name { padding: .05rem .7rem .05rem 1rem; border-radius: 999px; background: rgb(6 20 34 / 62%); font-family: var(--serif); font-size: 1.05rem; letter-spacing: .3em; }
-  .boss-bar { position: relative; inline-size: min(34rem, 74vi); block-size: .6rem; border: 1px solid rgb(255 236 200 / 80%); border-radius: 999px; background: rgb(6 20 34 / 72%); overflow: hidden; }
+  .boss-name { padding: .05rem .7rem .05rem 1rem; border-radius: 999px; background: rgb(6 9 28 / 62%); font-family: var(--serif); font-size: 1.05rem; letter-spacing: .3em; }
+  .boss-bar { position: relative; inline-size: min(34rem, 74vi); block-size: .6rem; border: 1px solid rgb(255 236 200 / 80%); border-radius: 999px; background: rgb(6 9 28 / 72%); overflow: hidden; }
   .boss-bar i { position: absolute; inset: 0; transform-origin: left; transform: scaleX(var(--hp)); background: linear-gradient(to right, #d8603a, #ffc35a); transition: transform 120ms linear; }
   /* 段の境。ここまで減ると、攻め方が変わる。 */
   .boss-bar::after { position: absolute; inset: 0; background: linear-gradient(to right, transparent calc(33% - 1px), #fff 33%, transparent calc(33% + 1px), transparent calc(66% - 1px), #fff 66%, transparent calc(66% + 1px)); content: ''; }
-  .boss-guard { inline-size: min(34rem, 74vi); block-size: .18rem; border-radius: 999px; background: rgb(6 20 34 / 62%); overflow: hidden; }
+  .boss-guard { inline-size: min(34rem, 74vi); block-size: .18rem; border-radius: 999px; background: rgb(6 9 28 / 62%); overflow: hidden; }
   .boss-guard i { display: block; block-size: 100%; transform-origin: left; transform: scaleX(var(--loosened)); background: #cfeee2; }
-  .boss-hint { padding: .16rem .8rem; border-radius: 999px; background: rgb(6 20 34 / 78%); color: #e6f6ee; font-size: .8rem; letter-spacing: .12em; }
+  .boss-hint { padding: .16rem .8rem; border-radius: 999px; background: rgb(6 9 28 / 78%); color: #e6f6ee; font-size: .8rem; letter-spacing: .12em; }
   .boss[data-posture='open'] .boss-hint { color: #ffe08a; font-weight: 700; }
   .boss[data-posture='open'] .boss-guard i { background: #ffe08a; }
 
@@ -232,7 +251,6 @@
   .sound-button[aria-pressed='false'] { color: var(--muted); }
   .progress { --flight-progress: 0; position: absolute; inset-inline: clamp(1.3rem, 3vi, 2.8rem); inset-block-end: clamp(1.2rem, 3dvb, 2rem); block-size: 1px; background: rgb(232 250 255 / 24%); overflow: hidden; }
   .progress i { display: block; inline-size: calc(var(--flight-progress) * 100%); block-size: 100%; background: var(--accent); box-shadow: 0 0 1rem var(--accent); transition: inline-size 100ms linear; }
-  .hud.is-approaching .destination { color: var(--accent); }
 
   .controls {
     position: absolute;
@@ -256,7 +274,7 @@
   .controls .mouse-control span { min-inline-size: auto; }
 
   .compact { background: var(--shade); backdrop-filter: blur(.4rem); }
-  .end { place-content: start center; padding-block-start: clamp(3rem, 13dvb, 9rem); text-shadow: var(--veil); background: linear-gradient(to bottom, rgb(7 34 52 / 44%), transparent 70%); }
+  .end { place-content: start center; padding-block-start: clamp(3rem, 13dvb, 9rem); text-shadow: var(--veil); background: linear-gradient(to bottom, rgb(6 9 30 / 44%), transparent 70%); }
   .end[data-result='gameover'] { background: var(--shade); }
   .end > div { display: grid; justify-items: center; gap: 1rem; }
   .result { display: flex; gap: 2.4rem; margin: 0; }

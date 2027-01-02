@@ -1,22 +1,13 @@
 import * as THREE from 'three';
-import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { calculateShotVelocity, segmentIntersectsSphere } from './aiming';
-import { GAME_CONFIG, ITEM_PRESENTATION, type WeaponId } from './config';
+import { ITEM_PRESENTATION, type WeaponId } from './config';
 import type { Explosions } from './fx/Explosions';
-import { rootPath, writeRibbon } from './fx/Ribbon';
 import type { PlayerShip } from './PlayerShip';
 import { GLOW_TEXTURE } from './PlayerShip';
-import { buildChain, createSpreadTargets, distanceToSegment, nearestTarget, rootDepth, steerTowards, sunFocus, weaponSpec } from './weapons';
+import { leadPoint, type AimCandidate } from './targeting';
+import { buildChain, distanceToSegment, linkDepth, scatterTargets, steerTowards, weaponSpec } from './weapons';
 
-/** 弾が当たる球。飛来物と、ボスの弱点や葉が、この形で渡ってくる。 */
-export interface WeaponTarget {
-  id: number;
-  position: THREE.Vector3;
-  velocity: THREE.Vector3;
-  radius: number;
-  hp: number;
-}
-
+/** 弾が当たる球。飛来物と、ボスの弱点や殻が、この形で渡ってくる。 */
+export type WeaponTarget = AimCandidate;
 export type HitHandler = (target: WeaponTarget, damage: number, point: THREE.Vector3) => void;
 
 export interface WeaponFrame {
@@ -24,454 +15,350 @@ export interface WeaponFrame {
   level: number;
   overdrive: boolean;
   firing: boolean;
-  aimPoint: THREE.Vector3;
+  /** いま狙っている相手。いなければ、aheadへまっすぐ撃つ。 */
+  target: WeaponTarget | null;
+  ahead: THREE.Vector3;
+  /** 撃てる相手を、先に狙う順に並べたもの。 */
+  ranked: readonly WeaponTarget[];
   hazards: readonly WeaponTarget[];
-  /** 波紋が通った場所。範囲の中を飛ぶ実を消す。 */
+  /** 壁や氷の中か。弾はそこで消える。 */
+  blocked: (point: THREE.Vector3) => boolean;
+  /** 重力波が届いた相手を引き止める。 */
+  onHold: (target: WeaponTarget) => void;
+  /** 重力波が通った場所。範囲の中を飛ぶ、ボスの投げた物を消す。 */
   onSweep: (center: THREE.Vector3, radius: number) => void;
 }
 
-interface Bolt {
-  mesh: THREE.Mesh;
-  velocity: THREE.Vector3;
-  damage: number;
-}
-
-interface Missile {
+interface Shot {
+  kind: Exclude<WeaponId, 'constellation'>;
   object: THREE.Object3D;
   velocity: THREE.Vector3;
   targetId: number | null;
-  age: number;
   damage: number;
-  trail: THREE.Vector3[];
-  vine: THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>;
+  width: number;
+  /** 残りの飛べる距離。 */
+  left: number;
+  age: number;
+  /** 貫いた相手。同じ相手には二度当てない。 */
+  hit: Set<number>;
 }
 
-interface WaveRing {
-  group: THREE.Group;
-  velocity: THREE.Vector3;
+interface Wave {
+  center: THREE.Vector3;
+  drift: THREE.Vector3;
   radius: number;
-  maxRadius: number;
+  reach: number;
   age: number;
   damage: number;
   hit: Set<number>;
 }
 
-interface RootStrand {
-  core: THREE.Group;
-  glow: THREE.Group;
-  face: THREE.MeshBasicMaterial;
+interface Link {
+  object: THREE.Group;
   age: number;
-  life: number;
 }
 
-const BEAM_VERTEX = /* glsl */ `
-varying vec2 vUv;
-varying float vFacing;
-void main() {
-  vUv = uv;
-  vec4 mvPosition = modelViewMatrix * vec4(position, 1.0);
-  vec3 viewNormal = normalize(normalMatrix * normal);
-  vFacing = abs(dot(viewNormal, normalize(-mvPosition.xyz)));
-  gl_Position = projectionMatrix * mvPosition;
-}
-`;
+const FORWARD = new THREE.Vector3(0, 0, -1);
+const WAVE_TIME = 0.42;
+const LINK_TIME = 0.26;
+const ORBIT = { x: 2.9, y: 1.1, speed: 1.9 };
+/** 弾が曲がれる速さ（rad/秒）。衛星だけが大きく追う。ほかは、狙いのずれを直す程度。 */
+const TURN: Record<Shot['kind'], number> = { meteor: 0.7, satellite: 5.2, comet: 0.9, gravity: 1.4 };
 
-const BEAM_FRAGMENT = /* glsl */ `
-uniform float time;
-uniform float intensity;
-uniform vec3 color;
-uniform float sharpness;
-varying vec2 vUv;
-varying float vFacing;
-void main() {
-  float pulse = 0.75 + 0.25 * sin(vUv.y * 160.0 - time * 70.0);
-  float fadeEnd = smoothstep(1.0, 0.82, vUv.y) * smoothstep(0.0, 0.01, vUv.y);
-  float body = pow(vFacing, sharpness);
-  gl_FragColor = vec4(color * body * pulse * fadeEnd * intensity, 1.0);
-}
-`;
+const hdr = (hex: number, gain: number): THREE.Color => new THREE.Color(hex).multiplyScalar(gain);
 
-function hdr(hex: number, gain: number): THREE.Color {
-  return new THREE.Color(hex).multiplyScalar(gain);
+/** 芯と光の暈を持つ弾の形。材質は武器ごとに一つを使い回す。 */
+function shotTemplate(core: THREE.BufferGeometry, coreColor: THREE.Color, glow: THREE.Color, size: number): THREE.Group {
+  const group = new THREE.Group();
+  const halo = new THREE.Sprite(new THREE.SpriteMaterial({ map: GLOW_TEXTURE(), color: glow, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true }));
+  halo.scale.setScalar(size);
+  group.add(new THREE.Mesh(core, new THREE.MeshBasicMaterial({ color: coreColor })), halo);
+  return group;
 }
 
-/** 武器ごとの弾（花粉、つる、日ざし、波紋、根）の生成と命中判定。命中の結果処理はゲーム側へ渡す。 */
+/** 彗星の尾。頭から後ろへ、広がりながら薄れる。 */
+function cometTail(color: THREE.Color): THREE.Mesh {
+  const geometry = new THREE.CylinderGeometry(1, 0.28, 1, 14, 6, true).translate(0, 0.5, 0).rotateX(Math.PI / 2);
+  return new THREE.Mesh(
+    geometry,
+    new THREE.ShaderMaterial({
+      uniforms: { tint: { value: color } },
+      vertexShader: 'varying float vBack; varying vec3 vN; varying vec3 vV; void main() { vBack = position.z; vec4 p = modelViewMatrix * vec4(position, 1.0); vN = normalMatrix * normal; vV = -p.xyz; gl_Position = projectionMatrix * p; }',
+      fragmentShader: 'uniform vec3 tint; varying float vBack; varying vec3 vN; varying vec3 vV; void main() { float face = abs(dot(normalize(vN), normalize(vV))); gl_FragColor = vec4(tint * pow(max(1.0 - vBack, 0.0), 1.7) * face * face, 1.0); }',
+      transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide,
+    }),
+  );
+}
+
+/** 武器5種の弾の生成と当たりの計算。当たった結果の処理は、ゲーム側へ渡す。 */
 export class WeaponSystem {
-  private readonly bolts: Bolt[] = [];
-  private readonly missiles: Missile[] = [];
-  private readonly waves: WaveRing[] = [];
-  private readonly roots: RootStrand[] = [];
+  private readonly shots: Shot[] = [];
+  private readonly waves: Wave[] = [];
+  private readonly links: Link[] = [];
+  private readonly satellites: THREE.Group[] = [];
   private cooldown = 0;
-  private muzzleToggle = 0;
-  private laserTick = 0;
-  private focusId: number | null = null;
-  private focusTime = 0;
-  private readonly vineMaterial = new THREE.MeshBasicMaterial({ color: hdr(0x2fc765, 0.9), side: THREE.DoubleSide });
-  private readonly rootSheath = new THREE.MeshBasicMaterial({ color: 0x4a2a1c, side: THREE.DoubleSide });
-  private readonly boltGeometry: THREE.BufferGeometry;
-  private readonly boltCoreMaterial: THREE.MeshBasicMaterial;
-  private readonly boltOuterMaterial: THREE.MeshBasicMaterial;
-  /** 粒の後ろ側だけに見せる濃い縁。明るい花びらの前でも弾が溶けない。 */
-  private readonly boltSheathMaterial = new THREE.MeshBasicMaterial({ color: 0x4a2404, side: THREE.BackSide });
-  private readonly boltSheathGeometry = new THREE.IcosahedronGeometry(0.29, 1).scale(1, 1, 2.1);
-  /** 波紋の弾は、切れた三つの弧。閉じた輪にすると、アイテムを包む玉と紛れる。 */
-  private readonly waveGeometry = mergeGeometries([0, 1, 2].map((part) => new THREE.TorusGeometry(1, 0.04, 6, 24, 1.15).rotateZ((part / 3) * Math.PI * 2 + 0.47)));
-  private readonly waveMaterial: THREE.MeshBasicMaterial;
-  private readonly waveInnerMaterial: THREE.MeshBasicMaterial;
-  private readonly beam = new THREE.Group();
-  private readonly beamCore: THREE.Mesh<THREE.CylinderGeometry, THREE.ShaderMaterial>;
-  private readonly beamOuter: THREE.Mesh<THREE.CylinderGeometry, THREE.ShaderMaterial>;
-  private readonly beamMuzzle: THREE.Sprite;
-  private beamIntensity = 0;
-  private readonly origin = new THREE.Vector3();
+  private turn = 0;
+  private readonly templates: Record<Shot['kind'], THREE.Group>;
+  private readonly lineGeometry = new THREE.BoxGeometry(1, 1, 1).translate(0, 0, -0.5);
+  private readonly lineMaterial = new THREE.MeshBasicMaterial({ color: hdr(0xfff0c8, 1.5) });
+  private readonly nodeMaterial = new THREE.SpriteMaterial({ map: GLOW_TEXTURE(), color: hdr(0xfff2d8, 1.8), blending: THREE.AdditiveBlending, depthWrite: false, transparent: true });
+  private readonly nodeGeometry = new THREE.OctahedronGeometry(0.34).scale(0.55, 1.5, 0.55);
   private readonly scratch = new THREE.Vector3();
-  private readonly forward = new THREE.Vector3(0, 0, -1);
 
   constructor(
     private readonly scene: THREE.Scene,
     private readonly explosions: Explosions,
-    private readonly vineTemplate: THREE.Object3D,
+    satellite: THREE.Object3D,
     private readonly ship: PlayerShip,
     private readonly onFire: (weapon: WeaponId) => void = () => undefined,
   ) {
-    this.boltGeometry = new THREE.IcosahedronGeometry(0.19, 1).scale(1, 1, 2);
-    this.boltCoreMaterial = new THREE.MeshBasicMaterial({ color: hdr(0xfff0b0, 2.6) });
-    this.boltOuterMaterial = new THREE.MeshBasicMaterial({ color: hdr(0xffc227, 1.9) });
-    this.waveMaterial = new THREE.MeshBasicMaterial({ color: hdr(0x4fa8ff, 1.5), transparent: true, depthWrite: false });
-    this.waveInnerMaterial = new THREE.MeshBasicMaterial({ color: hdr(0xd8efff, 1.2), transparent: true, depthWrite: false });
-
-    const beamGeometry = new THREE.CylinderGeometry(1, 1, 1, 20, 1, true).translate(0, 0.5, 0).rotateX(-Math.PI / 2);
-    const makeBeam = (color: THREE.Color, sharpness: number) =>
-      new THREE.Mesh(
-        beamGeometry,
-        new THREE.ShaderMaterial({
-          vertexShader: BEAM_VERTEX,
-          fragmentShader: BEAM_FRAGMENT,
-          uniforms: { time: { value: 0 }, intensity: { value: 0 }, color: { value: color }, sharpness: { value: sharpness } },
-          transparent: true,
-          blending: THREE.AdditiveBlending,
-          depthWrite: false,
-          side: THREE.DoubleSide,
-        }),
-      );
-    this.beamCore = makeBeam(new THREE.Color(2.8, 2.5, 1.8), 2.5);
-    this.beamOuter = makeBeam(hdr(0xff8a3c, 1.5), 1.2);
-    this.beamMuzzle = new THREE.Sprite(
-      new THREE.SpriteMaterial({ map: GLOW_TEXTURE(), color: 0xffc890, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true }),
-    );
-    this.beam.add(this.beamCore, this.beamOuter, this.beamMuzzle);
-    this.beam.visible = false;
-    this.scene.add(this.beam);
+    const streak = (radius: number, length: number) => new THREE.CapsuleGeometry(radius, length, 4, 8).rotateX(Math.PI / 2);
+    const comet = shotTemplate(new THREE.IcosahedronGeometry(0.5, 2), new THREE.Color(2.2, 2.7, 3), new THREE.Color(0.35, 0.95, 1.7), 4.6);
+    const tail = cometTail(new THREE.Color(0.5, 1.25, 2.1));
+    tail.scale.set(1, 1, 11);
+    comet.add(tail);
+    const gravity = shotTemplate(new THREE.IcosahedronGeometry(0.36, 2), new THREE.Color(0.06, 0.04, 0.2), new THREE.Color(0.6, 0.55, 1.7), 3);
+    // 二つの弧が回りながら進む。
+    for (const from of [0, Math.PI]) gravity.add(new THREE.Mesh(new THREE.TorusGeometry(0.78, 0.07, 6, 20, 2.1).rotateZ(from), new THREE.MeshBasicMaterial({ color: new THREE.Color(1.3, 1.2, 2.6) })));
+    this.templates = {
+      meteor: shotTemplate(streak(0.1, 1.5), new THREE.Color(1.9, 1.6, 0.95), new THREE.Color(0.55, 0.34, 0.09), 1.3),
+      satellite: shotTemplate(streak(0.15, 0.7), new THREE.Color(1.5, 2.7, 2.1), new THREE.Color(0.18, 1.1, 0.6), 2.1),
+      comet,
+      gravity,
+    };
+    for (let index = 0; index < 4; index += 1) {
+      const object = new THREE.Group();
+      const body = satellite.clone(true);
+      body.scale.setScalar(0.38);
+      object.add(body);
+      object.visible = false;
+      scene.add(object);
+      this.satellites.push(object);
+    }
   }
 
-  update(delta: number, elapsed: number, frame: WeaponFrame, camera: THREE.Camera, onHit: HitHandler): void {
+  /** 先に一度描いておく物。 */
+  samples(): THREE.Object3D[] {
+    return [...Object.values(this.templates).map((template) => template.clone(true)), this.link(new THREE.Vector3(), new THREE.Vector3(0, 0, -3))];
+  }
+
+  update(delta: number, elapsed: number, frame: WeaponFrame, onHit: HitHandler): void {
     this.cooldown = Math.max(0, this.cooldown - delta);
     const spec = weaponSpec(frame.weapon, frame.level);
-    const interval = spec.interval * (frame.overdrive ? 0.55 : 1);
-    if (frame.firing && frame.weapon !== 'sun' && this.cooldown <= 0) {
-      this.cooldown = interval;
-      this.fire(frame, camera, onHit);
+    this.placeSatellites(elapsed, frame.weapon === 'satellite' ? spec.count : 0);
+    if (frame.firing && this.cooldown <= 0) {
+      this.cooldown = spec.interval * (frame.overdrive ? 0.55 : 1);
+      this.fire(frame, onHit);
       this.onFire(frame.weapon);
     }
-    this.updateLaser(delta, elapsed, frame, onHit);
-    this.updateBolts(delta, frame.hazards, onHit);
-    this.updateMissiles(delta, camera, frame.hazards, onHit);
-    this.updateWaves(delta, frame.hazards, onHit, frame.onSweep);
-    this.updateRoots(delta);
+    this.updateShots(delta, frame, onHit);
+    this.updateWaves(delta, frame, onHit);
+    this.updateLinks(delta);
   }
 
-  private muzzle(index: number, target: THREE.Vector3): THREE.Vector3 {
-    const muzzles = this.ship.muzzles;
-    if (muzzles.length === 0) return target.copy(this.ship.root.position);
-    return muzzles[index % muzzles.length].getWorldPosition(target);
+  /** 衛星は船のまわりを回る。撃っていない間も見えて、いまの武器が分かる。 */
+  private placeSatellites(elapsed: number, count: number): void {
+    this.satellites.forEach((object, index) => {
+      object.visible = index < count && this.ship.model.visible;
+      if (!object.visible) return;
+      const angle = elapsed * ORBIT.speed + (index / count) * Math.PI * 2;
+      object.position.copy(this.ship.root.position).add(this.scratch.set(Math.cos(angle) * ORBIT.x, 0.35 + Math.sin(angle) * ORBIT.y, Math.sin(angle) * 1.2));
+      object.rotation.set(0.3, angle * 0.5, 0.2);
+    });
   }
 
-  private fire(frame: WeaponFrame, camera: THREE.Camera, onHit: HitHandler): void {
-    const spec = weaponSpec(frame.weapon, frame.level);
-    const color = new THREE.Color(ITEM_PRESENTATION[frame.weapon].color);
-    switch (frame.weapon) {
-      case 'pollen': {
-        const targets = createSpreadTargets(frame.aimPoint, spec.width, spec.count);
-        targets.forEach((target, index) => {
-          const start = this.muzzle(index === 0 ? 2 : index, new THREE.Vector3());
-          this.spawnBolt(start, calculateShotVelocity(start, target, GAME_CONFIG.projectileSpeed * 1.25), spec.damage, index === 0);
+  private bow(): THREE.Vector3 {
+    const muzzle = this.ship.muzzles[2];
+    return muzzle ? muzzle.getWorldPosition(new THREE.Vector3()) : this.ship.root.position.clone();
+  }
+
+  private fire(frame: WeaponFrame, onHit: HitHandler): void {
+    const { weapon, target, ahead } = frame;
+    const spec = weaponSpec(weapon, frame.level);
+    const color = new THREE.Color(ITEM_PRESENTATION[weapon].color);
+    const start = this.bow();
+    const goal = target ? leadPoint(start, target, spec.speed || 1e4) : ahead;
+    switch (weapon) {
+      case 'meteor': {
+        this.turn += 1.1;
+        scatterTargets(start, goal, spec.width, spec.count, this.turn).forEach((point, index) => {
+          const from = this.ship.muzzles[index % 3]?.getWorldPosition(new THREE.Vector3()) ?? start;
+          this.launch('meteor', from, point, spec.damage, 0, spec.range, spec.speed, index === 0 ? (target?.id ?? null) : null);
         });
-        for (let index = 0; index < 2; index += 1) this.explosions.burst(this.muzzle(index, this.scratch), color, 3, 4, 0.5, 0.12);
         break;
       }
-      case 'vine': {
-        const locked = new Set(this.missiles.map((missile) => missile.targetId).filter((id): id is number => id !== null));
+      case 'satellite':
+        // 衛星ごとに、別の相手を受け持つ。相手が足りなければ、同じ相手を囲む。
         for (let index = 0; index < spec.count; index += 1) {
-          const pods = this.ship.missilePods;
-          const pod = pods.length ? pods[(this.muzzleToggle + index) % pods.length] : this.ship.root;
-          const start = pod.getWorldPosition(new THREE.Vector3());
-          const side = start.x >= this.ship.root.position.x ? 1 : -1;
-          const target = nearestTarget(start, frame.hazards, locked, 170) ?? nearestTarget(start, frame.hazards, new Set(), 170);
-          if (target) locked.add(target.id);
-          this.spawnMissile(start, new THREE.Vector3(side * (6 + Math.random() * 4), 3 + Math.random() * 4, -16), target?.id ?? null, spec.damage);
+          const from = this.satellites[index].position.clone();
+          const own = frame.ranked.length ? frame.ranked[index % frame.ranked.length] : null;
+          const out = from.clone().sub(this.ship.root.position).multiplyScalar(2.4).add(from).add(new THREE.Vector3(0, 0, -7));
+          this.launch('satellite', from, own ? out : ahead, spec.damage, 0, spec.range * 1.5, spec.speed, own?.id ?? null);
+          this.explosions.burst(from, color, 2, 3, 0.5, 0.12);
         }
-        this.muzzleToggle += 1;
         break;
-      }
-      case 'ripple': {
-        const start = this.muzzle(2, new THREE.Vector3());
-        const direction = frame.aimPoint.clone().sub(start).normalize();
-        const group = new THREE.Group();
-        const outer = new THREE.Mesh(this.waveGeometry, this.waveMaterial.clone());
-        const inner = new THREE.Mesh(this.waveGeometry, this.waveInnerMaterial.clone());
-        inner.scale.setScalar(0.76);
-        inner.rotation.z = Math.PI / 3;
-        const heart = new THREE.Mesh(this.waveGeometry, this.waveMaterial.clone());
-        heart.scale.setScalar(0.5);
-        group.add(outer, inner, heart);
-        group.position.copy(start);
-        group.quaternion.setFromUnitVectors(this.forward, direction);
-        group.scale.setScalar(0.5);
-        this.scene.add(group);
-        this.waves.push({ group, velocity: direction.multiplyScalar(50), radius: 0.5, maxRadius: spec.width, age: 0, damage: spec.damage, hit: new Set() });
-        this.explosions.burst(start, color, 6, 6, 0.7, 0.2);
+      case 'comet':
+        this.launch('comet', start, goal, spec.damage, spec.width, spec.range, spec.speed, target?.id ?? null).object.scale.setScalar(spec.width / 1.1);
+        this.explosions.burst(start, color, 5, 6, 0.6, 0.16);
         break;
-      }
-      case 'root': {
-        const start = this.muzzle(2, new THREE.Vector3());
-        const chain = buildChain(start, frame.hazards, spec.count, spec.range, 80);
+      case 'gravity':
+        this.launch('gravity', start, goal, spec.damage, spec.width, spec.range, spec.speed, target?.id ?? null);
+        break;
+      case 'constellation': {
+        const chain = buildChain(target, frame.ranked, spec.count, spec.width);
+        const depth = linkDepth(spec.count, chain.length);
         let from = start;
-        if (chain.length === 0) {
-          const end = frame.aimPoint.clone().add(new THREE.Vector3((Math.random() - 0.5) * 4, (Math.random() - 0.5) * 3, 0));
-          this.spawnRoot(start, end, camera, 0.7);
-        }
-        const depth = rootDepth(spec.count, chain.length);
+        if (!chain.length) this.addLink(from, start.clone().lerp(ahead, 0.5));
         for (const hazard of chain) {
-          const end = hazard.position.clone().add(new THREE.Vector3().randomDirection().multiplyScalar(hazard.radius * 0.35));
-          this.spawnRoot(from, end, camera, 0.8 + depth * 0.25);
-          this.explosions.impact(end, color, hazard.velocity, 0.8);
+          const end = hazard.position.clone();
+          this.addLink(from, end);
+          this.explosions.impact(end, color, hazard.velocity, 0.7);
           onHit(hazard, spec.damage * depth, end);
           from = end;
         }
-        this.explosions.burst(start, color, 5, 5, 0.6, 0.15);
         break;
       }
-      case 'sun':
-        break;
     }
   }
 
-  private spawnBolt(start: THREE.Vector3, velocity: THREE.Vector3, damage: number, center: boolean): void {
-    const mesh = new THREE.Mesh(this.boltGeometry, center ? this.boltCoreMaterial : this.boltOuterMaterial);
-    mesh.position.copy(start);
-    mesh.quaternion.setFromUnitVectors(this.forward, this.scratch.copy(velocity).normalize());
-    mesh.add(new THREE.Mesh(this.boltSheathGeometry, this.boltSheathMaterial));
-    if (!center) mesh.scale.set(0.8, 0.8, 0.75);
-    this.scene.add(mesh);
-    this.bolts.push({ mesh, velocity, damage });
-  }
-
-  private spawnMissile(start: THREE.Vector3, velocity: THREE.Vector3, targetId: number | null, damage: number): void {
-    const object = this.vineTemplate.clone(true);
+  private launch(kind: Shot['kind'], start: THREE.Vector3, goal: THREE.Vector3, damage: number, width: number, left: number, speed: number, targetId: number | null): Shot {
+    const object = this.templates[kind].clone(true);
+    const velocity = goal.clone().sub(start);
+    if (velocity.lengthSq() < 1e-6) velocity.copy(FORWARD);
+    velocity.setLength(speed);
     object.position.copy(start);
-    const vine = new THREE.Mesh(new THREE.BufferGeometry(), this.vineMaterial);
-    vine.frustumCulled = false;
-    this.scene.add(object, vine);
-    this.missiles.push({ object, velocity, targetId, age: 0, damage, trail: Array.from({ length: 12 }, () => start.clone()), vine });
+    object.quaternion.setFromUnitVectors(FORWARD, this.scratch.copy(velocity).normalize());
+    this.scene.add(object);
+    const shot: Shot = { kind, object, velocity, targetId, damage, width, left, age: 0, hit: new Set() };
+    this.shots.push(shot);
+    return shot;
   }
 
-  /** 伸びた根。太い一本から、細い枝が途中で分かれる。明るい花びらの前でも読めるよう、土の色で縁どる。 */
-  private spawnRoot(start: THREE.Vector3, end: THREE.Vector3, camera: THREE.Camera, strength: number): void {
-    const main = rootPath(start, end, 14, 0.07);
-    const strands = [{ points: main, width: 0.2 * strength }];
-    for (const at of [5, 8, 10]) {
-      const tip = main[at].clone().lerp(end, 0.45).add(new THREE.Vector3((Math.random() - 0.5) * 3.4, (Math.random() - 0.5) * 2.6, 0));
-      strands.push({ points: rootPath(main[at], tip, 7, 0.12), width: 0.1 * strength });
-    }
-    const core = new THREE.Group();
-    const glow = new THREE.Group();
-    const face = new THREE.MeshBasicMaterial({ color: hdr(0xfff0d4, 1.9), transparent: true, side: THREE.DoubleSide });
-    for (const { points, width } of strands) {
-      for (const [parent, material, scale] of [[core, face, 1], [glow, this.rootSheath, 2.1]] as const) {
-        const geometry = new THREE.BufferGeometry();
-        writeRibbon(geometry, points, width * scale, camera.position, 0.7);
-        const mesh = new THREE.Mesh(geometry, material);
-        mesh.frustumCulled = false;
-        mesh.renderOrder = parent === core ? 2 : 1;
-        parent.add(mesh);
+  private updateShots(delta: number, frame: WeaponFrame, onHit: HitHandler): void {
+    const before = new THREE.Vector3();
+    for (let index = this.shots.length - 1; index >= 0; index -= 1) {
+      const shot = this.shots[index];
+      const { object, velocity, kind } = shot;
+      shot.age += delta;
+      before.copy(object.position);
+      let target = shot.targetId === null ? undefined : frame.hazards.find((hazard) => hazard.id === shot.targetId && hazard.hp > 0);
+      if (!target && kind === 'satellite' && shot.age > 0.15 && frame.ranked.length) {
+        target = frame.ranked[index % frame.ranked.length];
+        shot.targetId = target.id;
       }
-    }
-    this.scene.add(glow, core);
-    this.roots.push({ core, glow, face, age: 0, life: 0.15 });
-  }
-
-  private updateLaser(delta: number, elapsed: number, frame: WeaponFrame, onHit: HitHandler): void {
-    const active = frame.weapon === 'sun' && frame.firing;
-    this.beamIntensity = THREE.MathUtils.damp(this.beamIntensity, active ? 1 : 0, active ? 30 : 18, delta);
-    this.beam.visible = this.beamIntensity > 0.02;
-    if (!this.beam.visible) return;
-    const spec = weaponSpec('sun', frame.weapon === 'sun' ? frame.level : 1);
-    const start = this.muzzle(2, this.origin);
-    const direction = this.scratch.copy(frame.aimPoint).sub(start).normalize();
-    const end = start.clone().addScaledVector(direction, spec.range);
-    this.beam.position.copy(start);
-    this.beam.quaternion.setFromUnitVectors(this.forward, direction);
-    // 同じ物へ当て続けるほど、太く明るくなる。
-    const focus = active ? sunFocus(this.focusTime) : 1;
-    const flicker = (1 + Math.sin(elapsed * 90) * 0.06) * (0.7 + 0.3 * focus);
-    this.beamCore.scale.set(spec.width * 0.32 * flicker, spec.width * 0.32 * flicker, spec.range);
-    this.beamOuter.scale.set(spec.width * flicker, spec.width * flicker, spec.range);
-    for (const mesh of [this.beamCore, this.beamOuter]) {
-      mesh.material.uniforms.time.value = elapsed;
-      mesh.material.uniforms.intensity.value = this.beamIntensity * (0.75 + 0.35 * focus);
-    }
-    this.beamMuzzle.scale.setScalar((1.6 + spec.width * 3) * this.beamIntensity * flicker);
-    if (!active) {
-      this.focusId = null;
-      this.focusTime = 0;
-      return;
-    }
-    this.laserTick -= delta;
-    const emit = this.laserTick <= 0;
-    if (emit) this.laserTick = spec.interval;
-    const damage = spec.damage * delta * (frame.overdrive ? 1.6 : 1) * focus;
-    let first: WeaponTarget | null = null;
-    const color = new THREE.Color(ITEM_PRESENTATION.sun.color);
-    for (const hazard of frame.hazards) {
-      if (hazard.position.z > start.z + 1) continue;
-      if (distanceToSegment(hazard.position, start, end) > hazard.radius + spec.width * 0.5) continue;
-      if (!first || hazard.position.z > first.position.z) first = hazard;
-      const point = hazard.position.clone().addScaledVector(direction, -hazard.radius * 0.8);
-      if (emit) this.explosions.impact(point, color, hazard.velocity, 0.6);
-      onHit(hazard, damage, point);
-    }
-    this.focusTime = first && first.id === this.focusId ? this.focusTime + delta : 0;
-    this.focusId = first?.id ?? null;
-  }
-
-  private updateBolts(delta: number, hazards: readonly WeaponTarget[], onHit: HitHandler): void {
-    const previous = new THREE.Vector3();
-    for (let index = this.bolts.length - 1; index >= 0; index -= 1) {
-      const bolt = this.bolts[index];
-      previous.copy(bolt.mesh.position);
-      bolt.mesh.position.addScaledVector(bolt.velocity, delta);
-      const hazard = hazards.find((candidate) => candidate.hp > 0 && segmentIntersectsSphere(previous, bolt.mesh.position, candidate.position, candidate.radius));
-      if (hazard) {
-        const point = bolt.mesh.position.clone();
-        this.explosions.impact(point, new THREE.Color(ITEM_PRESENTATION.pollen.color), hazard.velocity, 0.5);
-        onHit(hazard, bolt.damage, point);
-        this.removeAt(this.bolts, index, (item) => item.mesh.removeFromParent());
-        continue;
+      if (target && !shot.hit.has(target.id) && (kind !== 'satellite' || shot.age > 0.08)) {
+        velocity.copy(steerTowards(velocity, object.position, leadPoint(object.position, target, velocity.length()), TURN[kind] * (kind === 'satellite' ? 1 + shot.age : 1), delta));
+        object.quaternion.setFromUnitVectors(FORWARD, this.scratch.copy(velocity).normalize());
       }
-      if (bolt.mesh.position.z < GAME_CONFIG.spawnZ - 20) this.removeAt(this.bolts, index, (item) => item.mesh.removeFromParent());
-    }
-  }
-
-  private readonly dropMissile = (item: Missile): void => {
-    item.object.removeFromParent();
-    item.vine.removeFromParent();
-    item.vine.geometry.dispose();
-  };
-
-  private updateMissiles(delta: number, camera: THREE.Camera, hazards: readonly WeaponTarget[], onHit: HitHandler): void {
-    const flame = new THREE.Color(0.3, 1.1, 0.5);
-    for (let index = this.missiles.length - 1; index >= 0; index -= 1) {
-      const missile = this.missiles[index];
-      missile.age += delta;
-      let target = missile.targetId === null ? undefined : hazards.find((hazard) => hazard.id === missile.targetId && hazard.hp > 0);
-      if (!target && missile.age > 0.1) {
-        target = nearestTarget(missile.object.position, hazards, new Set(), 140) ?? undefined;
-        missile.targetId = target?.id ?? null;
-      }
-      const speed = Math.min(72, missile.velocity.length() + 95 * delta);
-      missile.velocity.setLength(speed);
-      if (target && missile.age > 0.12) {
-        const turnRate = 3 + missile.age * 6;
-        missile.velocity.copy(steerTowards(missile.velocity, missile.object.position, target.position, turnRate, delta));
-      } else if (missile.age > 0.35) {
-        missile.velocity.copy(steerTowards(missile.velocity, missile.object.position, missile.object.position.clone().add(this.forward), 2, delta));
-      }
-      missile.object.position.addScaledVector(missile.velocity, delta);
-      missile.object.quaternion.setFromUnitVectors(this.forward, this.scratch.copy(missile.velocity).normalize());
-      missile.object.rotateZ(missile.age * 9);
-      // 通った跡に、つるが伸びる。
-      missile.trail.unshift(missile.object.position.clone());
-      missile.trail.length = 12;
-      writeRibbon(missile.vine.geometry, missile.trail, 0.2, camera.position, 0.85);
-      const hit = hazards.find((hazard) => hazard.hp > 0 && hazard.position.distanceTo(missile.object.position) < hazard.radius + 0.45);
-      if (hit) {
-        const point = missile.object.position.clone();
-        this.explosions.impact(point, flame, hit.velocity, 1.2);
-        this.explosions.burst(point, flame, 6, 9, 0.5, 0.18);
-        onHit(hit, missile.damage, point);
-        this.removeAt(this.missiles, index, this.dropMissile);
-        continue;
-      }
-      if (missile.age > 3.6 || missile.object.position.z < GAME_CONFIG.spawnZ - 30) {
-        this.explosions.burst(missile.object.position, flame, 4, 5, 0.4, 0.18);
-        this.removeAt(this.missiles, index, this.dropMissile);
+      object.position.addScaledVector(velocity, delta);
+      if (kind === 'gravity') object.children.slice(2).forEach((arc) => (arc.rotation.z += delta * 9));
+      shot.left -= velocity.length() * delta;
+      if (this.collide(shot, before, frame, onHit) || shot.left <= 0 || frame.blocked(object.position)) {
+        if (shot.left > 0 && frame.blocked(object.position)) this.explosions.impact(before, new THREE.Color(0.7, 1.1, 1.4), new THREE.Vector3(), 0.3);
+        object.removeFromParent();
+        this.shots.splice(index, 1);
       }
     }
   }
 
-  private updateWaves(delta: number, hazards: readonly WeaponTarget[], onHit: HitHandler, onSweep: WeaponFrame['onSweep']): void {
-    const lateral = new THREE.Vector3();
-    const color = new THREE.Color(ITEM_PRESENTATION.ripple.color);
+  /** 当てて、弾が消えるならtrue。 */
+  private collide(shot: Shot, before: THREE.Vector3, frame: WeaponFrame, onHit: HitHandler): boolean {
+    const { object, kind } = shot;
+    const reach = kind === 'comet' ? shot.width : 0.3;
+    const struck = frame.hazards.filter((hazard) => hazard.hp > 0 && !shot.hit.has(hazard.id) && distanceToSegment(hazard.position, before, object.position) < hazard.radius + reach);
+    if (!struck.length) return false;
+    const color = new THREE.Color(ITEM_PRESENTATION[kind].color);
+    for (const hazard of struck) {
+      const point = hazard.position.clone().addScaledVector(this.scratch.copy(shot.velocity).normalize(), -hazard.radius * 0.7);
+      if (kind === 'gravity') {
+        this.openWave(object.position.clone(), hazard.velocity, shot, frame);
+        return true;
+      }
+      this.explosions.impact(point, color, hazard.velocity, kind === 'comet' ? 1.2 : 0.5);
+      onHit(hazard, shot.damage, point);
+      if (kind !== 'comet') return true;
+      shot.hit.add(hazard.id);
+    }
+    return false;
+  }
+
+  private openWave(center: THREE.Vector3, drift: THREE.Vector3, shot: Shot, frame: WeaponFrame): void {
+    this.waves.push({ center, drift: drift.clone(), radius: 0.5, reach: shot.width, age: 0, damage: shot.damage, hit: new Set() });
+    const color = new THREE.Color(ITEM_PRESENTATION.gravity.color);
+    this.explosions.ring(center, 1, shot.width * 2.1, WAVE_TIME, color.clone().multiplyScalar(1.5));
+    this.explosions.ring(center, 0.5, shot.width * 1.4, WAVE_TIME * 0.8, color);
+    this.explosions.burst(center, color, 14, shot.width * 2.2, 0.5, 0.3);
+    frame.onSweep(center, shot.width);
+  }
+
+  private updateWaves(delta: number, frame: WeaponFrame, onHit: HitHandler): void {
     for (let index = this.waves.length - 1; index >= 0; index -= 1) {
       const wave = this.waves[index];
       wave.age += delta;
-      wave.radius = THREE.MathUtils.lerp(0.5, wave.maxRadius, 1 - Math.exp(-wave.age * 5));
-      wave.group.position.addScaledVector(wave.velocity, delta);
-      wave.group.scale.setScalar(wave.radius);
-      wave.group.rotation.z += delta * 3;
-      const fade = Math.min(1, wave.age * 8) * Math.max(0, 1 - Math.max(0, wave.age - 1.2) / 1.0);
-      for (const child of wave.group.children) ((child as THREE.Mesh).material as THREE.MeshBasicMaterial).opacity = fade;
-      onSweep(wave.group.position, wave.radius);
-      for (const hazard of hazards) {
-        if (hazard.hp <= 0 || wave.hit.has(hazard.id)) continue;
-        if (Math.abs(hazard.position.z - wave.group.position.z) > hazard.radius + 1) continue;
-        lateral.set(hazard.position.x - wave.group.position.x, hazard.position.y - wave.group.position.y, 0);
-        if (lateral.length() > wave.radius + hazard.radius * 0.6) continue;
+      wave.center.addScaledVector(wave.drift, delta);
+      wave.radius = wave.reach * Math.min(1, 1 - (1 - wave.age / WAVE_TIME) ** 2);
+      frame.onSweep(wave.center, wave.radius);
+      // 弱点が開いていれば弱点だけに効かせ、殻と二重に数えない。
+      const weak = frame.hazards.some((hazard) => hazard.weak);
+      for (const hazard of frame.hazards) {
+        if (hazard.hp <= 0 || wave.hit.has(hazard.id) || (weak && hazard.id < 0 && !hazard.weak)) continue;
+        if (hazard.position.distanceTo(wave.center) > wave.radius + hazard.radius) continue;
         wave.hit.add(hazard.id);
-        const point = hazard.position.clone();
-        this.explosions.impact(point, color, hazard.velocity, 0.9);
-        onHit(hazard, wave.damage, point);
+        frame.onHold(hazard);
+        onHit(hazard, wave.damage, hazard.position.clone());
       }
-      if (wave.age > 2.2) {
-        this.removeAt(this.waves, index, (item) => {
-          item.group.removeFromParent();
-          item.group.children.forEach((child) => ((child as THREE.Mesh).material as THREE.Material).dispose());
-        });
-      }
+      if (wave.age >= WAVE_TIME) this.waves.splice(index, 1);
     }
   }
 
-  private updateRoots(delta: number): void {
-    for (let index = this.roots.length - 1; index >= 0; index -= 1) {
-      const bolt = this.roots[index];
-      bolt.age += delta;
-      const fade = Math.max(0, 1 - bolt.age / bolt.life);
-      bolt.face.opacity = Math.min(1, fade * 1.6);
-      bolt.glow.visible = fade > 0.35;
-      if (bolt.age >= bolt.life) {
-        this.removeAt(this.roots, index, (item) => {
-          for (const group of [item.core, item.glow]) {
-            group.removeFromParent();
-            for (const child of group.children) (child as THREE.Mesh).geometry.dispose();
-          }
-          item.face.dispose();
-        });
-      }
+  private link(from: THREE.Vector3, to: THREE.Vector3): THREE.Group {
+    const group = new THREE.Group();
+    const line = new THREE.Mesh(this.lineGeometry, this.lineMaterial);
+    line.position.copy(from);
+    line.quaternion.setFromUnitVectors(FORWARD, to.clone().sub(from).normalize());
+    line.scale.set(0.07, 0.07, from.distanceTo(to));
+    group.add(line);
+    // 角の一つずつに、星が灯る。
+    for (const turn of [0, Math.PI / 2]) {
+      const star = new THREE.Mesh(this.nodeGeometry, this.lineMaterial);
+      star.position.copy(to);
+      star.rotation.z = turn;
+      star.scale.setScalar(turn ? 0.75 : 1.1);
+      group.add(star);
     }
+    const halo = new THREE.Sprite(this.nodeMaterial);
+    halo.position.copy(to);
+    halo.scale.setScalar(2.4);
+    group.add(halo);
+    return group;
   }
 
-  private removeAt<T>(list: T[], index: number, cleanup: (item: T) => void): void {
-    const [item] = list.splice(index, 1);
-    if (item) cleanup(item);
+  private addLink(from: THREE.Vector3, to: THREE.Vector3): void {
+    const object = this.link(from, to);
+    this.scene.add(object);
+    this.links.push({ object, age: 0 });
+  }
+
+  private updateLinks(delta: number): void {
+    for (let index = this.links.length - 1; index >= 0; index -= 1) {
+      const link = this.links[index];
+      link.age += delta;
+      const left = Math.max(0, 1 - link.age / LINK_TIME);
+      const [line, ...stars] = link.object.children;
+      line.scale.x = line.scale.y = 0.07 * left + 0.005;
+      stars[2].scale.setScalar(2.4 * left);
+      stars[0].scale.setScalar(1.1 * left);
+      stars[1].scale.setScalar(0.75 * left);
+      if (left > 0) continue;
+      link.object.removeFromParent();
+      this.links.splice(index, 1);
+    }
   }
 
   clear(): void {
-    while (this.bolts.length) this.removeAt(this.bolts, 0, (item) => item.mesh.removeFromParent());
-    while (this.missiles.length) this.removeAt(this.missiles, 0, this.dropMissile);
-    this.updateWaves(10, [], () => undefined, () => undefined);
-    this.updateRoots(10);
-    this.beamIntensity = 0;
-    this.beam.visible = false;
+    for (const { object } of [...this.shots, ...this.links]) object.removeFromParent();
+    this.shots.length = this.links.length = this.waves.length = 0;
+    for (const object of this.satellites) object.visible = false;
     this.cooldown = 0;
   }
 }

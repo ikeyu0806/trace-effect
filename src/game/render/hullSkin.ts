@@ -6,7 +6,7 @@ export interface HullUniforms {
   lineColor: { value: THREE.Color };
   /** 撃った瞬間に1になり、すぐ0へ戻る。線と船首が光る。 */
   shot: { value: number };
-  /** 被弾で始まった芽吹きの熱。1で紅く透け、0で眠りに戻る。 */
+  /** 被弾の熱。1で紅く透け、0で元に戻る。 */
   heat: { value: number };
 }
 
@@ -127,7 +127,7 @@ vec3 lineLight = lineColor * (0.55 + 0.45 * along + shot * 1.8);
 outgoingLight = mix(outgoingLight, lineLight, line * (0.75 + 0.25 * along));
 outgoingLight = mix(outgoingLight, lineColor * (0.5 + shot * 1.5), bow * 0.8);
 
-// 当たると芽吹きの熱が起き、船尾の側から紅く透ける。
+// 当たると熱がともり、船尾の側から紅く透ける。
 float glow = heat * (0.45 + 0.55 * smoothstep(8.0, -5.0, forward)) * (0.55 + 0.45 * hullFacing);
 outgoingLight = mix(outgoingLight, vec3(1.15, 0.16, 0.20), glow * 0.85);
 #include <opaque_fragment>

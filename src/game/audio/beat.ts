@@ -1,6 +1,6 @@
 /**
  * 曲・揺れ・レーザーが共有する拍の計算。時刻はすべてAudioContextの時計（曲の先頭からの秒）で受け取り、
- * frame時間は積算しない。128BPMなら、1ステージの道中がちょうど30小節になる。
+ * frame時間は積算しない。128BPMなら、惑星までの道中がちょうど49小節になる。
  */
 export const BPM = 128;
 export const SECONDS_PER_BEAT = 60 / BPM;
@@ -12,8 +12,8 @@ export const SECONDS_PER_STEP = SECONDS_PER_BEAT / STEPS_PER_BEAT;
 const SWING = 0.14;
 
 export type SectionId = 'intro' | 'groove' | 'break' | 'drop' | 'peak' | 'boss';
-/** route=道中、hush=ボスの登場や場面転換、boss=ボス戦。 */
-export type Track = 'route' | 'hush' | 'boss';
+/** route=道中、hush=ボスの登場、boss=ボス戦、wake=起きた惑星。 */
+export type Track = 'route' | 'hush' | 'boss' | 'wake';
 
 export interface Section {
   id: SectionId;
@@ -28,13 +28,15 @@ export interface Section {
   pad: boolean;
 }
 
+/** 道中の小節は、flight.tsの場所の切れ目に合わせる。 */
 const ROUTE: readonly Section[] = [
   { id: 'intro', startBar: 0, energy: 0.55, kick: true, clap: false, bass: true, stab: false, arp: false, pad: false },
   { id: 'groove', startBar: 4, energy: 0.8, kick: true, clap: true, bass: true, stab: true, arp: false, pad: false },
-  // 景色を見せる間に重ねる。
-  { id: 'break', startBar: 16, energy: 0.3, kick: false, clap: false, bass: false, stab: true, arp: false, pad: true },
-  { id: 'drop', startBar: 20, energy: 1, kick: true, clap: true, bass: true, stab: true, arp: true, pad: false },
-  { id: 'peak', startBar: 26, energy: 1, kick: true, clap: true, bass: true, stab: true, arp: true, pad: true },
+  // 惑星へ近づく間と、氷の月へ向かう間は、太鼓を抜いて景色を見せる。
+  { id: 'break', startBar: 10, energy: 0.3, kick: false, clap: false, bass: false, stab: true, arp: false, pad: true },
+  { id: 'drop', startBar: 14, energy: 1, kick: true, clap: true, bass: true, stab: true, arp: true, pad: false },
+  { id: 'break', startBar: 28, energy: 0.3, kick: false, clap: false, bass: false, stab: true, arp: false, pad: true },
+  { id: 'peak', startBar: 33, energy: 1, kick: true, clap: true, bass: true, stab: true, arp: true, pad: true },
 ];
 
 export const TRACKS: Record<Track, readonly Section[]> = {
@@ -44,6 +46,13 @@ export const TRACKS: Record<Track, readonly Section[]> = {
   boss: [
     { id: 'boss', startBar: 0, energy: 0.9, kick: true, clap: false, bass: true, stab: false, arp: false, pad: true },
     { id: 'boss', startBar: 2, energy: 1, kick: true, clap: true, bass: true, stab: true, arp: true, pad: true },
+  ],
+  // 眠りが解けると、音が一つずつ戻ってくる。
+  wake: [
+    { id: 'break', startBar: 0, energy: 0.35, kick: false, clap: false, bass: false, stab: false, arp: false, pad: true },
+    { id: 'break', startBar: 1, energy: 0.45, kick: false, clap: false, bass: false, stab: false, arp: true, pad: true },
+    { id: 'groove', startBar: 3, energy: 0.6, kick: false, clap: false, bass: true, stab: true, arp: true, pad: true },
+    { id: 'drop', startBar: 5, energy: 0.9, kick: true, clap: true, bass: true, stab: true, arp: true, pad: true },
   ],
 };
 

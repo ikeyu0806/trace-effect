@@ -18,18 +18,18 @@ export const GAME_CONFIG = {
   extendScores: [20000, 50000],
   extendEvery: 50000,
   spawnZ: -150,
-  spawnIntervalStart: 1.1,
-  spawnIntervalEnd: 0.5,
-  maxHazardsStart: 4,
-  maxHazardsEnd: 9,
-  nectarInterval: 11,
-  itemInterval: 6.5,
+  spawnIntervalStart: 1.25,
+  spawnIntervalEnd: 0.62,
+  maxHazardsStart: 5,
+  maxHazardsEnd: 10,
+  lampInterval: 12,
+  itemInterval: 8,
   firstItemDelay: 3,
-  itemSpawnZ: -120,
-  itemSpeedRatio: 0.7,
-  hazardSpeedStart: 30,
-  hazardSpeedEnd: 42,
-  projectileSpeed: 78,
+  itemSpawnZ: -110,
+  itemSpeed: 24,
+  /** 飛来物が、景色の流れに加えて近づいてくる速さ。 */
+  hazardApproach: 4,
+  boulderInterval: 3.6,
   fieldWidth: 13,
   fieldMinY: -2.5,
   fieldMaxY: 2.7,
@@ -38,16 +38,23 @@ export const GAME_CONFIG = {
   shipHitRadius: 0.95,
   itemMagnetRadius: 6,
   itemPickupRadius: 1.9,
+  /** 壁、柱、漂う氷に当たったときに減る残機。0なら押し戻されるだけで、1なら被弾と同じになる。 */
+  wallDamage: 0,
+  /** 船の中心と壁の間に空けておく距離。 */
+  wallMargin: 0.8,
+  /** 当たって押し戻される速さと、操作が効きにくい秒数。 */
+  bumpSpeed: 15,
+  bumpTime: 0.3,
 } as const;
 
-/** 花粉、つる、日ざし、波紋、根。まく日のために用意され、使われなかった支度。 */
-export type WeaponId = 'pollen' | 'vine' | 'sun' | 'ripple' | 'root';
-/** 種の皮（1回守る）、球根（残機）、開花（一掃）、朝つゆ（連射）。 */
-export type SupportItemId = 'skin' | 'bulb' | 'bloom' | 'dew';
+/** 流星群、衛星、彗星の尾、重力波、星座。どれも相手を自動で狙い、違うのは届き方と当たり方。 */
+export type WeaponId = 'meteor' | 'satellite' | 'comet' | 'gravity' | 'constellation';
+/** 大気の膜（1回守る）、明けの明星（残機）、超新星（一掃）、スイングバイ（連射）。 */
+export type SupportItemId = 'film' | 'morningStar' | 'supernova' | 'swingby';
 export type ItemKind = WeaponId | SupportItemId;
 
-export const WEAPON_IDS: readonly WeaponId[] = ['pollen', 'vine', 'sun', 'ripple', 'root'];
-export const ITEM_KINDS: readonly ItemKind[] = [...WEAPON_IDS, 'skin', 'bulb', 'bloom', 'dew'];
+export const WEAPON_IDS: readonly WeaponId[] = ['meteor', 'satellite', 'comet', 'gravity', 'constellation'];
+export const ITEM_KINDS: readonly ItemKind[] = [...WEAPON_IDS, 'film', 'morningStar', 'supernova', 'swingby'];
 
 export interface ItemPresentation {
   name: string;
@@ -57,22 +64,22 @@ export interface ItemPresentation {
 }
 
 export const ITEM_PRESENTATION: Record<ItemKind, ItemPresentation> = {
-  pollen: { name: '花粉', effect: '広がる', color: 0xffc93c },
-  vine: { name: 'つる', effect: '追いかける', color: 0x4be07a },
-  sun: { name: '日ざし', effect: '貫く', color: 0xff8a5c },
-  ripple: { name: '波紋', effect: '広くさらう', color: 0x4fa8ff },
-  root: { name: '根', effect: 'つながる', color: 0xfff0d4 },
-  skin: { name: '種の皮', effect: '1回守る', color: 0xb4b8ff },
-  bulb: { name: '球根', effect: '残機＋1', color: 0xd2ff78 },
-  bloom: { name: '開花', effect: '一掃', color: 0xff5f96 },
-  dew: { name: '朝つゆ', effect: '連射', color: 0x6ff2ea },
+  meteor: { name: '流星群', effect: '近くで散らす', color: 0xffd25a },
+  satellite: { name: '衛星', effect: '別々に追う', color: 0x62e6a8 },
+  comet: { name: '彗星の尾', effect: '遠くまで貫く', color: 0x6fd0ff },
+  gravity: { name: '重力波', effect: '当たると広がる', color: 0x8f8cff },
+  constellation: { name: '星座', effect: '次々つながる', color: 0xfff2d8 },
+  film: { name: '大気の膜', effect: '1回守る', color: 0x58b8ff },
+  morningStar: { name: '明けの明星', effect: '残機＋1', color: 0xffa06a },
+  supernova: { name: '超新星', effect: '一掃', color: 0xff6fa8 },
+  swingby: { name: 'スイングバイ', effect: '連射', color: 0x7af0f0 },
 };
 
 /**
- * まかれなかった庭に残されたもの。土の代わりを求めて、ただ一つの固い物である自機へ寄ってくる。
- * fluffは綿毛の種、podは閉じた莢、huskは割れた片莢、sproutは土のないまま巻いた芽、nectarは固まった蜜の玉。
+ * 惑星からこぼれた夢のかけら。見ていた物の形をしている。
+ * shardは破片、windowは明かりのついた窓、umbrellaは回る傘、stairsは輪になった階段、lampは消し忘れた街灯。
  */
-export type HazardKind = 'fluff' | 'husk' | 'pod' | 'nectar' | 'sprout';
+export type HazardKind = 'shard' | 'window' | 'umbrella' | 'stairs' | 'lamp';
 
 export interface HazardStats {
   hp: number;
@@ -81,9 +88,9 @@ export interface HazardStats {
 }
 
 export const HAZARD_STATS: Record<HazardKind, HazardStats> = {
-  fluff: { hp: 2, radius: 1.05, points: 100 },
-  husk: { hp: 4, radius: 1.65, points: 200 },
-  pod: { hp: 9, radius: 2.6, points: 400 },
-  nectar: { hp: 6, radius: 1.6, points: 500 },
-  sprout: { hp: 5, radius: 1.7, points: 300 },
+  shard: { hp: 2, radius: 0.95, points: 100 },
+  window: { hp: 6, radius: 1.7, points: 250 },
+  umbrella: { hp: 4, radius: 1.6, points: 200 },
+  stairs: { hp: 14, radius: 2.5, points: 500 },
+  lamp: { hp: 8, radius: 1.7, points: 500 },
 };

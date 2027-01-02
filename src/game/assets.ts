@@ -1,15 +1,12 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
-import { HAZARD_SHAPES } from './hazardShapes';
-import { buildItem, buildVineShot } from './itemShapes';
-import { ITEM_KINDS, type HazardKind, type ItemKind } from './config';
+import { buildItem } from './itemShapes';
+import { ITEM_KINDS, type ItemKind } from './config';
 
 export interface GameAssets {
   ship: THREE.Object3D;
-  hazards: Record<HazardKind, THREE.Object3D>;
   items: Record<ItemKind, THREE.Object3D>;
-  vineShot: THREE.Object3D;
 }
 
 /** GLTFLoaderはnode名から「.」などを除くため、比較は英数字だけで行う。 */
@@ -17,52 +14,14 @@ export function normalizeName(name: string): string {
   return name.replace(/[^A-Za-z0-9]/g, '').toLowerCase();
 }
 
-function findNode(root: THREE.Object3D, blenderName: string): THREE.Object3D | undefined {
+export function requireNode(root: THREE.Object3D, blenderName: string): THREE.Object3D {
   const wanted = normalizeName(blenderName);
   let found: THREE.Object3D | undefined;
   root.traverse((child) => {
     if (!found && normalizeName(child.name) === wanted) found = child;
   });
+  if (!found) throw new Error(`model node not found: ${blenderName}`);
   return found;
-}
-
-export function requireNode(root: THREE.Object3D, blenderName: string): THREE.Object3D {
-  const node = findNode(root, blenderName);
-  if (!node) throw new Error(`model node not found: ${blenderName}`);
-  return node;
-}
-
-/** groupを親から外し、preview用の配置を消して原点中心のtemplateにする。 */
-function detachTemplate(node: THREE.Object3D): THREE.Object3D {
-  node.removeFromParent();
-  node.position.set(0, 0, 0);
-  node.updateMatrixWorld(true);
-  return node;
-}
-
-/** 形の中心を回転の中心へ合わせたtemplate。見た目と当たり判定の球をそろえる。 */
-function centeredTemplate(node: THREE.Object3D): THREE.Object3D {
-  detachTemplate(node);
-  const center = new THREE.Box3().setFromObject(node, true).getCenter(new THREE.Vector3());
-  node.position.sub(center);
-  const template = new THREE.Group();
-  template.add(node);
-  template.updateMatrixWorld(true);
-  return template;
-}
-
-function prepareMaterials(root: THREE.Object3D, environmentIntensity: number): void {
-  root.traverse((child) => {
-    if (!(child instanceof THREE.Mesh)) return;
-    const materials = Array.isArray(child.material) ? child.material : [child.material];
-    for (const material of materials) {
-      if (material instanceof THREE.MeshStandardMaterial) {
-        material.envMapIntensity = environmentIntensity;
-        // Blenderの発光強度はbloomに対して強すぎるため、ゲームの露出に合わせて抑える。
-        if (material.emissiveIntensity > 1) material.emissiveIntensity = Math.min(material.emissiveIntensity, 4);
-      }
-    }
-  });
 }
 
 export async function loadGameAssets(onProgress: (ratio: number) => void): Promise<GameAssets> {
@@ -70,38 +29,8 @@ export async function loadGameAssets(onProgress: (ratio: number) => void): Promi
   loader.setMeshoptDecoder(MeshoptDecoder);
   const ship = (await loader.loadAsync('/models/last_seed_ship.glb', (event) => onProgress(event.total ? Math.min(1, event.loaded / event.total) : 0.5))).scene;
   onProgress(1);
-  prepareMaterials(ship, 1.1);
-
-  const hazards = Object.fromEntries(Object.entries(HAZARD_SHAPES).map(([kind, build]) => [kind, centeredTemplate(build())])) as Record<HazardKind, THREE.Object3D>;
-  const items = Object.fromEntries(ITEM_KINDS.map((kind) => [kind, buildItem(kind) as THREE.Object3D])) as Record<ItemKind, THREE.Object3D>;
   // 自機のmodelに入っている見本の雫は、使わないので外す。
-  detachTemplate(requireNode(ship, 'LastSeed.Dewdrop'));
-  return { ship, hazards, items, vineShot: buildVineShot() };
-}
-
-/** templateを複製し、点滅などで個別に変えるためMaterialも複製する。 */
-export function cloneWithMaterials(template: THREE.Object3D): THREE.Object3D {
-  const clone = template.clone(true);
-  clone.traverse((child) => {
-    if (child instanceof THREE.Mesh) {
-      const copy = (material: THREE.Material) => Object.assign(material.clone(), { onBeforeCompile: material.onBeforeCompile, customProgramCacheKey: material.customProgramCacheKey });
-      child.material = Array.isArray(child.material) ? child.material.map(copy) : copy(child.material);
-    }
-  });
-  return clone;
-}
-
-/** template原点から最も遠い頂点までの距離。ゲーム上の当たり半径へ拡大率を合わせるのに使う。 */
-export function boundingRadius(template: THREE.Object3D): number {
-  template.updateMatrixWorld(true);
-  const vertex = new THREE.Vector3();
-  let radius = 0;
-  template.traverse((child) => {
-    if (!(child instanceof THREE.Mesh)) return;
-    const position = child.geometry.attributes.position;
-    for (let index = 0; index < position.count; index += 1) {
-      radius = Math.max(radius, vertex.fromBufferAttribute(position, index).applyMatrix4(child.matrixWorld).length());
-    }
-  });
-  return radius;
+  requireNode(ship, 'LastSeed.Dewdrop').removeFromParent();
+  const items = Object.fromEntries(ITEM_KINDS.map((kind) => [kind, buildItem(kind) as THREE.Object3D])) as Record<ItemKind, THREE.Object3D>;
+  return { ship, items };
 }

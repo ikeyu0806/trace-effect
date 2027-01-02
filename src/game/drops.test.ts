@@ -12,14 +12,14 @@ describe('item drops', () => {
   });
 
   it('favours the equipped weapon for upgrades', () => {
-    const weights = dropWeights({ ...createGameState(), weapon: 'sun' });
-    const laser = weights.find((entry) => entry.kind === 'sun')?.weight ?? 0;
-    const homing = weights.find((entry) => entry.kind === 'vine')?.weight ?? 0;
-    expect(laser).toBeGreaterThan(homing);
+    const weights = dropWeights({ ...createGameState(), weapon: 'comet' });
+    const equipped = weights.find((entry) => entry.kind === 'comet')?.weight ?? 0;
+    const other = weights.find((entry) => entry.kind === 'satellite')?.weight ?? 0;
+    expect(equipped).toBeGreaterThan(other);
   });
 
   it('makes extra lives likelier when the player is on the last life', () => {
-    const life = (lives: number) => dropWeights({ ...createGameState(), lives }).find((entry) => entry.kind === 'bulb')?.weight ?? 0;
+    const life = (lives: number) => dropWeights({ ...createGameState(), lives }).find((entry) => entry.kind === 'morningStar')?.weight ?? 0;
     expect(life(1)).toBeGreaterThan(life(3));
   });
 

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { GAME_CONFIG } from '../config';
 import { advanceBoss, createBoss, damageBoss, forceOpen, planAttack, SHELL_LEAK, strikeHits, type BossEvent, type BossState } from './logic';
-import { BOSS_WRAP as SPEC } from './specs';
+import { BOSS_RINGS as SPEC } from './specs';
 
 /** dpsで撃ち続けたときの、倒すまでの秒数と起きたこと。coreShareは、開いている間に弱点へ当たる割合。 */
 function fight(dps: number, coreShare = 1): { seconds: number; events: BossEvent[] } {
@@ -54,7 +54,7 @@ describe('boss battle', () => {
   });
 
   it('can be defeated by the weakest steady fire, in all three phases', () => {
-    // 威力1の花粉が、的の大きさの分だけ抑えられて毎秒およそ16。その7割を当てる人を下限にする。
+    // いちばん弱い流星群が、毎秒およそ16。その7割を当てる人を下限にする。
     const { seconds, events } = fight(16, 0.7);
     expect(seconds).toBeLessThan(110);
     expect(events.filter((event) => event.type === 'phase')).toHaveLength(2);
@@ -71,7 +71,7 @@ describe('attacks', () => {
   const ys = Array.from({ length: 11 }, (_, index) => GAME_CONFIG.fieldMinY + (index / 10) * (GAME_CONFIG.fieldMaxY - GAME_CONFIG.fieldMinY));
 
   it('always leaves a way out that the ship can reach in time', () => {
-    for (const attack of ['bracts', 'sweep', 'fan', 'wall'] as const) {
+    for (const attack of ['arcs', 'sweep', 'fan', 'wall'] as const) {
       for (const shipX of xs) {
         for (const shipY of [ys[0], ys[5], ys[10]]) {
           for (const roll of [0, 0.5, 0.99]) {
@@ -85,7 +85,7 @@ describe('attacks', () => {
   });
 
   it('aims at where the ship is, so standing still is hit', () => {
-    for (const attack of ['bracts', 'sweep', 'fan'] as const) {
+    for (const attack of ['arcs', 'sweep', 'fan'] as const) {
       expect(planAttack(attack, { x: 1, y: 0 }, 0.5).some((strike) => strikeHits(strike, 1, 0))).toBe(true);
     }
   });

@@ -82,7 +82,7 @@ export function damageBoss(state: BossState, spec: BossSpec, amount: number, par
   return { state: { ...enter({ ...hurt, phase, loosened: 0 }, 'stagger'), attackIndex: 0 }, events: [{ type: 'phase', phase }] };
 }
 
-/** 閉じた殻を一息に開かせる（開花）。 */
+/** 閉じた殻を一息に開かせる（超新星）。 */
 export function forceOpen(state: BossState, spec: BossSpec): BossState {
   return state.posture === 'closed' ? { ...state, loosened: spec.phases[state.phase].guard } : state;
 }
@@ -91,32 +91,32 @@ export function forceOpen(state: BossState, spec: BossSpec): BossState {
 
 /** 自機の面（z=0）での、飛んでくる物の通り道。 */
 export interface Strike {
-  shape: 'seed' | 'vertical' | 'horizontal';
+  shape: 'orb' | 'vertical' | 'horizontal';
   x: number;
   y: number;
-  /** 実は半径、葉は幅の半分。 */
+  /** 玉は半径、輪の欠片は幅の半分。 */
   half: number;
 }
 
-export const SEED_RADIUS = 0.55;
-/** 縦の葉の通り道の中心。 */
+export const ORB_RADIUS = 0.55;
+/** 縦に飛ぶ欠片の通り道の中心。 */
 export const LANES = [-5.1, -1.7, 1.7, 5.1] as const;
-export const BRACT_HALF = 1.35;
+export const ARC_HALF = 1.35;
 const SWEEP_HALF = 1.5;
-/** 実の壁で、必ず空けておく逃げ場の半径。 */
+/** 玉の壁で、必ず空けておく逃げ場の半径。 */
 const WALL_GAP = 2.5;
 
-/** 自機の今の位置から、攻撃の通り道を決める。rollは0以上1未満。fluffは飛来物を使うので、ここでは空。 */
+/** 自機の今の位置から、攻撃の通り道を決める。rollは0以上1未満。shardsは夢のかけらを使うので、ここでは空。 */
 export function planAttack(attack: AttackId, ship: { x: number; y: number }, roll: number): Strike[] {
   const limit = GAME_CONFIG.fieldWidth * 0.5;
   switch (attack) {
     case 'fan':
-      return [-4.2, 0, 4.2].map((offset) => ({ shape: 'seed' as const, x: ship.x + offset, y: ship.y, half: SEED_RADIUS }));
-    case 'bracts': {
+      return [-4.2, 0, 4.2].map((offset) => ({ shape: 'orb' as const, x: ship.x + offset, y: ship.y, half: ORB_RADIUS }));
+    case 'arcs': {
       // 自機のいる列と、もう一列。残りの二列へ逃げられる。
       const own = LANES.reduce((best, lane, index) => (Math.abs(lane - ship.x) < Math.abs(LANES[best] - ship.x) ? index : best), 0);
       const other = (own + 2) % LANES.length;
-      return [own, other].map((lane) => ({ shape: 'vertical' as const, x: LANES[lane], y: 0, half: BRACT_HALF }));
+      return [own, other].map((lane) => ({ shape: 'vertical' as const, x: LANES[lane], y: 0, half: ARC_HALF }));
     }
     case 'sweep': {
       const middle = (GAME_CONFIG.fieldMinY + GAME_CONFIG.fieldMaxY) * 0.5;
@@ -134,12 +134,12 @@ export function planAttack(attack: AttackId, ship: { x: number; y: number }, rol
           const x = -7 + column * 2.8;
           const y = GAME_CONFIG.fieldMinY + row * 2.6 + (column % 2) * 0.5;
           if (Math.hypot(x - gapX, y - gapY) < WALL_GAP) continue;
-          strikes.push({ shape: 'seed', x, y, half: SEED_RADIUS });
+          strikes.push({ shape: 'orb', x, y, half: ORB_RADIUS });
         }
       }
       return strikes;
     }
-    case 'fluff':
+    case 'shards':
       return [];
   }
 }
@@ -147,7 +147,7 @@ export function planAttack(attack: AttackId, ship: { x: number; y: number }, rol
 /** 自機の中心がこの位置にあるとき、その攻撃に当たるか。 */
 export function strikeHits(strike: Strike, x: number, y: number, shipRadius: number = GAME_CONFIG.shipHitRadius): boolean {
   switch (strike.shape) {
-    case 'seed':
+    case 'orb':
       return Math.hypot(strike.x - x, strike.y - y) < strike.half + shipRadius;
     case 'vertical':
       return Math.abs(strike.x - x) < strike.half + shipRadius * 0.7;

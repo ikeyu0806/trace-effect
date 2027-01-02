@@ -3,16 +3,16 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="theme-color" content="#0a2c3c" />
-    <meta name="description" content="まかれなかった庭の最後の種が、莢や綿毛を撃ち抜き、閉じたつぼみを開けに行く、5つのステージのフライトシューター。" />
+    <meta name="theme-color" content="#070b20" />
+    <meta name="description" content="眠った惑星の戸を、光で叩いて起こしに行く宇宙のフライトシューター。環の惑星までの試作。" />
     <title>TraceEffect</title>
   </head>
   <body>
     <main id="app">
-      <canvas id="scene" aria-label="二枚の尾羽を持つ銀白の船が、閉じたつぼみの中の水面を飛ぶゲーム画面"></canvas>
+      <canvas id="scene" aria-label="二枚の尾羽を持つ銀白の船が、環のある惑星へ向かって宇宙を飛ぶゲーム画面"></canvas>
       <div id="threat-markers" class="threat-markers" aria-hidden="true"></div>
       <div id="weak-mark" class="weak-mark" aria-hidden="true" hidden><span>弱点</span></div>
-      <div id="passage" class="passage" aria-hidden="true"></div>
+      <div id="aim-mark" class="aim-mark" aria-hidden="true" hidden><i></i></div>
       <div id="item-tags" class="item-tags" aria-hidden="true"></div>
       <section id="loading" class="overlay loading" aria-live="polite">
         <div class="loading-copy">
@@ -23,9 +23,9 @@
       <section id="intro" class="overlay intro" hidden>
         <div class="intro-copy">
           <h1 class="game-title">TRACE EFFECT</h1>
-          <p class="intro-premise">いちばん良い場所を、決めきれなかった庭。<br />まかれなかった最後の種が、つぼみを開けに行く。</p>
+          <p class="intro-premise">空を見上げる人がいなくなり、惑星は眠った。<br />光で戸を叩いて、起こしに行く。</p>
           <ul id="legend" class="legend" aria-label="アイテム"></ul>
-          <p class="intro-note">花粉から根までの五つは武器。同じ物を重ねるとLV3まで強くなり、被弾で1つ下がる。</p>
+          <p class="intro-note">狙いは自動で付く。流星群から星座までの五つは武器。同じ物を重ねるとLV3まで強くなり、被弾で1つ下がる。</p>
           <p class="intro-note">開始すると音が鳴ります。右上のボタンかMキーで消せます。</p>
           <button id="start-button" type="button">GAME START</button>
         </div>
@@ -34,9 +34,9 @@
         <div class="hud-status">
           <div id="lives" class="lives" aria-label="残機 3"></div>
           <div class="hud-row">
-            <span id="shield" class="shield-badge" hidden>種の皮</span>
-            <span class="nova-label">開花</span>
-            <span id="nova" class="nova" aria-label="開花 1"></span>
+            <span id="shield" class="shield-badge" hidden>大気の膜</span>
+            <span class="nova-label">超新星</span>
+            <span id="nova" class="nova" aria-label="超新星 1"></span>
           </div>
         </div>
         <div class="hud-score">
@@ -55,22 +55,22 @@
           <p id="card-title" class="card-title"></p>
           <p id="card-line" class="card-line"></p>
         </div>
-        <div id="weapon" class="weapon" style="--item-color: #ffc93c">
+        <div id="weapon" class="weapon" style="--item-color: #ffd25a">
           <img id="weapon-icon" class="weapon-icon" alt="" />
-          <p class="weapon-name"><b id="weapon-name">花粉</b><span id="weapon-effect">広がる</span></p>
+          <p class="weapon-name"><b id="weapon-name">流星群</b><span id="weapon-effect">近くで散らす</span></p>
           <p id="weapon-level" class="weapon-level" aria-label="LV 1"></p>
-          <div id="overdrive" class="overdrive" hidden><i></i><span>朝つゆ</span></div>
+          <div id="overdrive" class="overdrive" hidden><i></i><span>スイングバイ</span></div>
         </div>
         <p id="toast" class="toast" aria-live="polite"></p>
-        <div id="progress" class="progress" aria-label="つぼみの口までの進行度"><i></i></div>
+        <div id="progress" class="progress" aria-label="眠りの広間までの進行度"><i></i></div>
         <aside class="controls" aria-label="操作方法">
           <p class="controls-title">CONTROLS</p>
           <p><kbd>↑</kbd><kbd>↓</kbd><kbd>←</kbd><kbd>→</kbd><span>移動</span></p>
           <p><kbd>SPACE</kbd><span>射撃</span></p>
-          <p><kbd>B</kbd><kbd>SHIFT</kbd><span>開花</span></p>
+          <p><kbd>B</kbd><kbd>SHIFT</kbd><span>超新星</span></p>
           <p><kbd>ESC</kbd><span>停止</span></p>
           <p><kbd>M</kbd><span>音</span></p>
-          <p class="mouse-control"><span>マウス移動 ＋ 左長押しで射撃 / 右クリックで開花</span></p>
+          <p class="mouse-control"><span>マウス移動 ＋ 左長押しで射撃 / 右クリックで超新星</span></p>
         </aside>
       </section>
       <section id="pause" class="overlay compact" hidden>
@@ -81,12 +81,12 @@
           <h2 id="end-title"></h2>
           <p id="end-note" class="end-note"></p>
           <dl class="result">
-            <div><dt>STAGE</dt><dd id="end-stage">1</dd></div>
+            <div><dt>PLACE</dt><dd id="end-stage"></dd></div>
             <div><dt>SCORE</dt><dd id="end-score">0</dd></div>
             <div><dt>DESTROYED</dt><dd id="end-kills">0</dd></div>
           </dl>
           <div class="end-actions">
-            <button id="retry-button" type="button">このステージから</button>
+            <button id="retry-button" type="button">氷の月から</button>
             <button id="restart-button" type="button">最初から</button>
             <a id="share-button" class="share-button" href="https://x.com/intent/tweet" target="_blank" rel="noopener noreferrer">
               <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18.244 2.25h3.308l-7.227 8.26 8.502 11.24H16.17l-5.214-6.817L4.99 21.75H1.68l7.73-8.835L1.254 2.25H8.08l4.713 6.231zm-1.161 17.52h1.833L7.084 4.126H5.117z"/></svg>

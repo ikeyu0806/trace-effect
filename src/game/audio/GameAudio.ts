@@ -1,7 +1,7 @@
 import type { WeaponId } from '../config';
 import { grooveAt, sectionAt, SECONDS_PER_BEAT, SECONDS_PER_STEP, SILENT_GROOVE, STEPS_PER_BAR, stepsToSchedule, stepTime, type GrooveFrame, type Track } from './beat';
 
-export type SoundEffect = 'launch' | 'hit' | 'explode' | 'explodeBig' | 'damage' | 'shieldBreak' | 'item' | 'weapon' | 'extend' | 'nova' | 'chime' | 'nectar' | 'gameover' | 'clear' | 'bossRise' | 'bossOpen' | 'bossThrow' | 'bossDown';
+export type SoundEffect = 'launch' | 'hit' | 'explode' | 'explodeBig' | 'damage' | 'shieldBreak' | 'item' | 'weapon' | 'extend' | 'nova' | 'chime' | 'bright' | 'bump' | 'gameover' | 'clear' | 'bossRise' | 'bossOpen' | 'bossThrow' | 'bossDown';
 
 /** 先読みは、初めて使う武器のshader compileなど約0.3秒の処理落ちでも曲が途切れない長さにする。 */
 const LOOKAHEAD = 0.45;
@@ -33,7 +33,7 @@ const BASS_OCTAVE = [0, 0, 0, 0, 0, 0, 0, 12, 0, 0, 0, 0, 0, 0, 12, 0];
 const STAB_PATTERN = [0, 0, 0, 1, 0, 0, 0.8, 0, 0, 0, 1, 0, 0, 0, 0, 0];
 const ARP_PATTERN = [0, 2, 1, 3, 2, 0, 3, 1, 0, 2, 3, 1, 2, 3, 1, 2];
 
-const EFFECT_GAP: Partial<Record<SoundEffect, number>> = { hit: 0.05, explode: 0.05, explodeBig: 0.08 };
+const EFFECT_GAP: Partial<Record<SoundEffect, number>> = { hit: 0.05, bump: 0.15, explode: 0.05, explodeBig: 0.08 };
 
 const frequency = (note: number): number => 440 * 2 ** ((note - 69) / 12);
 
@@ -78,7 +78,6 @@ interface ToneOptions {
 export class GameAudio {
   private graph: Graph | null = null;
   private song: Song | null = null;
-  private laser: { gain: GainNode; oscillators: OscillatorNode[] } | null = null;
   private timer = 0;
   private suspendTimer = 0;
   private needed = false;
@@ -92,15 +91,17 @@ export class GameAudio {
     return this.mutedState;
   }
 
-  /** 操作イベントの中から呼ぶ。前の曲が残っていれば止めてから先頭で始める。 */
-  start(): void {
+  /** offsetは、曲の先頭からの秒。操作イベントの中から呼ぶ。前の曲が残っていれば止めてから先頭で始める。 */
+  start(offset = 0): void {
     const graph = this.ensureGraph();
     if (!graph) return;
     window.clearTimeout(this.suspendTimer);
     this.endSong(0.03);
     this.paused = false;
     this.needed = true;
-    this.song = this.createSong(graph, 'route');
+    const song = this.createSong(graph, 'route');
+    // 途中から飛び直すときは、曲もその場所の小節から始める。
+    this.song = { ...song, startTime: song.startTime - offset, nextStep: Math.round(offset / SECONDS_PER_STEP) };
     this.timer = window.setInterval(this.tick, TICK_MS);
     this.sync();
     this.tick();
@@ -121,7 +122,6 @@ export class GameAudio {
 
   /** 曲を消して、効果音の余韻が終わったらAudioContextも止める。 */
   stop(fade = 1.2): void {
-    this.setLaser(false);
     this.endSong(fade);
     window.clearTimeout(this.suspendTimer);
     this.suspendTimer = window.setTimeout(() => {
@@ -179,56 +179,30 @@ export class GameAudio {
     cutoff.exponentialRampToValueAtTime(OPEN_FILTER, now + recoverySeconds);
   }
 
-  setLaser(active: boolean): void {
-    if (!this.graph || active === (this.laser !== null)) return;
-    const { context, effects } = this.graph;
-    const now = context.currentTime;
-    if (this.laser) {
-      this.laser.gain.gain.setTargetAtTime(0, now, 0.03);
-      for (const oscillator of this.laser.oscillators) oscillator.stop(now + 0.25);
-      this.laser = null;
-      return;
-    }
-    const gain = context.createGain();
-    gain.gain.value = 0;
-    gain.gain.setTargetAtTime(0.16, now, 0.02);
-    const filter = context.createBiquadFilter();
-    filter.type = 'lowpass';
-    filter.frequency.value = 1500;
-    filter.connect(gain).connect(effects);
-    const oscillators = [-9, 9].map((detune) => {
-      const oscillator = context.createOscillator();
-      oscillator.type = 'sawtooth';
-      oscillator.frequency.value = frequency(57);
-      oscillator.detune.value = detune;
-      oscillator.connect(filter);
-      oscillator.start(now);
-      return oscillator;
-    });
-    this.laser = { gain, oscillators };
-  }
-
   shot(weapon: WeaponId): void {
-    if (weapon === 'sun' || !this.claim('shot', 0.06)) return;
+    if (!this.claim('shot', 0.06)) return;
     const { context, effects } = this.graph!;
     const at = context.currentTime;
     // 曲の和音から音程を取り、連射が曲から浮かないようにする。
     const notes = this.chordNow().notes;
     const base = frequency(notes[Math.floor(Math.random() * 3)] + 12);
     switch (weapon) {
-      case 'pollen':
+      case 'meteor':
         this.tone({ type: 'square', from: base * 2, to: base * 0.6, at, length: 0.09, level: 0.11, cutoff: 3200, destination: effects });
         break;
-      case 'vine':
-        this.noise({ at, length: 0.28, level: 0.2, type: 'bandpass', from: 500, to: 2600, destination: effects });
-        this.tone({ type: 'triangle', from: base * 0.5, to: base, at, length: 0.2, level: 0.14, destination: effects });
+      case 'satellite':
+        this.tone({ type: 'sine', from: base * 2, at, length: 0.07, level: 0.16, destination: effects });
+        this.tone({ type: 'sine', from: base * 3, at: at + 0.06, length: 0.09, level: 0.1, destination: effects });
         break;
-      case 'ripple':
-        this.tone({ type: 'sine', from: base, to: base * 0.5, at, length: 0.3, level: 0.26, attack: 0.02, destination: effects });
+      case 'comet':
+        this.noise({ at, length: 0.42, level: 0.24, type: 'bandpass', from: 4200, to: 500, destination: effects });
+        this.tone({ type: 'triangle', from: base, to: base * 0.4, at, length: 0.3, level: 0.22, destination: effects });
         break;
-      case 'root':
-        this.noise({ at, length: 0.1, level: 0.2, type: 'bandpass', from: 900, to: 2400, destination: effects });
-        this.tone({ type: 'triangle', from: base * 0.5, to: base * 1.5, at, length: 0.12, level: 0.16, destination: effects });
+      case 'gravity':
+        this.tone({ type: 'sine', from: base * 0.5, to: base * 0.25, at, length: 0.4, level: 0.34, attack: 0.02, destination: effects });
+        break;
+      case 'constellation':
+        this.tone({ type: 'triangle', from: base * 2, at, length: 0.16, level: 0.12, destination: effects });
         break;
     }
   }
@@ -268,12 +242,17 @@ export class GameAudio {
         this.noise({ at, length: 0.35, level: 0.3, type: 'highpass', from: 6000, to: 2400, destination: effects });
         melody([88, 83, 76], 0.05, 0.16);
         break;
-      // 巻いた芽がほどけて、鈴のように一度だけ鳴る。音程は鳴っている和音から取る。
+      // 夢のかけらがほどけて、鈴のように一度だけ鳴る。音程は鳴っている和音から取る。
       case 'chime':
         melody([chord.notes[0] + 12, chord.notes[2] + 12], 0.045, 0.2, 0.55);
         break;
-      case 'nectar':
+      case 'bright':
         melody([chord.notes[0] + 12, chord.notes[1] + 12, chord.notes[2] + 12, chord.notes[0] + 24], 0.05, 0.2, 0.5);
+        break;
+      // 氷に当たって、はじかれる。
+      case 'bump':
+        this.tone({ type: 'triangle', from: 1900, to: 900, at, length: 0.12, level: 0.2, destination: effects });
+        this.noise({ at, length: 0.16, level: 0.34, type: 'bandpass', from: 3200, to: 700, destination: effects });
         break;
       case 'item':
         melody([chord.notes[0] + 12, chord.notes[1] + 12, chord.notes[2] + 12], 0.06, 0.26);
@@ -289,7 +268,7 @@ export class GameAudio {
         this.tone({ type: 'sine', from: 160, to: 26, at, length: 1.3, level: 0.8, destination: effects });
         this.muffle(1.4);
         break;
-      // 水の底から押し上がる低いうねり。
+      // 輪が集まってくる低いうねり。
       case 'bossRise':
         this.noise({ at, length: 3.2, level: 0.5, type: 'lowpass', from: 90, to: 900, attack: 1.6, destination: effects });
         this.tone({ type: 'sine', from: 30, to: 62, at, length: 3.4, level: 0.7, attack: 1.2, destination: effects });

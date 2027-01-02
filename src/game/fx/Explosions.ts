@@ -72,18 +72,18 @@ interface FlashLight {
 }
 
 const STYLE_COLORS: Record<ExplosionStyle, { hot: THREE.Color; cool: THREE.Color; spark: THREE.Color; ring: THREE.Color }> = {
-  // 割れた莢から、しまわれていた日の光と花粉が広がる。種類の差は差し色だけにする。
-  fluff: { hot: new THREE.Color(0xfff0d0), cool: new THREE.Color(0x7a3a80), spark: new THREE.Color(0xffe8b8), ring: new THREE.Color(0xe8f0ff) },
-  husk: { hot: new THREE.Color(0xfff0c8), cool: new THREE.Color(0x8a3a78), spark: new THREE.Color(0xffe09a), ring: new THREE.Color(0xf4ffe4) },
-  pod: { hot: new THREE.Color(0xfff2d0), cool: new THREE.Color(0x8a3a78), spark: new THREE.Color(0xffe09a), ring: new THREE.Color(0xf0fff0) },
-  sprout: { hot: new THREE.Color(0xe8ffe0), cool: new THREE.Color(0x5a4aa0), spark: new THREE.Color(0xd8ffc8), ring: new THREE.Color(0xd0ffe8) },
-  nectar: { hot: new THREE.Color(0xffd070), cool: new THREE.Color(0xb04a20), spark: new THREE.Color(0xffc040), ring: new THREE.Color(0xffe0a0) },
+  // ほどけた夢から、しまわれていた光が広がる。種類の差は差し色だけにする。
+  shard: { hot: new THREE.Color(0xffe8f6), cool: new THREE.Color(0x6a2a90), spark: new THREE.Color(0xffc8e8), ring: new THREE.Color(0xe8e4ff) },
+  window: { hot: new THREE.Color(0xfff0f8), cool: new THREE.Color(0x7a2a90), spark: new THREE.Color(0xffd0ea), ring: new THREE.Color(0xe4ecff) },
+  umbrella: { hot: new THREE.Color(0xf4ecff), cool: new THREE.Color(0x5a38a8), spark: new THREE.Color(0xe0d0ff), ring: new THREE.Color(0xdce6ff) },
+  stairs: { hot: new THREE.Color(0xfff2f4), cool: new THREE.Color(0x7a2a90), spark: new THREE.Color(0xffd0ea), ring: new THREE.Color(0xe8f0ff) },
+  lamp: { hot: new THREE.Color(0xffe09a), cool: new THREE.Color(0xa05028), spark: new THREE.Color(0xffd070), ring: new THREE.Color(0xffe8b8) },
   ship: { hot: new THREE.Color(1.0, 0.9, 0.8), cool: new THREE.Color(0.65, 0.05, 0.12), spark: new THREE.Color(1.0, 0.5, 0.35), ring: new THREE.Color(1.0, 0.3, 0.3) },
 };
 
-/** 飛び散る花粉の色。敵弾に見えないよう、光る丸を残さず、すぐ沈む淡い粉にする。 */
-const POLLEN = new THREE.Color(0.42, 0.4, 0.3);
-const POLLEN_END = new THREE.Color(0.04, 0.05, 0.05);
+/** 飛び散る光の粉。敵弾に見えないよう、光る丸を残さず、すぐ沈む淡い色にする。 */
+const POWDER = new THREE.Color(0.34, 0.38, 0.5);
+const POWDER_END = new THREE.Color(0.04, 0.05, 0.05);
 /** 光る粒と火花が消えるまでの上限（秒）。これより長く残ると、避ける物に見える。 */
 const HOT_LIFE = 0.32;
 
@@ -91,7 +91,7 @@ const HOT_LIFE = 0.32;
 const ECHO_RINGS = 3;
 const ECHO_GAP = 0.09;
 
-/** 光の玉、光の輪、火花、花粉、靄、破片、閃光をまとめて管理する。 */
+/** 光の玉、光の輪、火花、粉、靄、破片、閃光をまとめて管理する。 */
 export class Explosions {
   readonly group = new THREE.Group();
   readonly glow = new ParticleSystem(5000, 'glow');
@@ -145,24 +145,24 @@ export class Explosions {
       this.group.add(ring);
       this.shockwaves.push({ mesh: ring, age: 1, life: 1, startScale: 1, endScale: 1, velocity: new THREE.Vector3() });
     }
-    // 反った莢のかけらと、細い筋。
-    const shardGeometry = new THREE.CylinderGeometry(0.5, 0.34, 1.0, 7, 2, true, 0, Math.PI * 0.75);
-    const fiberGeometry = new THREE.ConeGeometry(0.09, 1.3, 4);
-    const shell = new THREE.MeshStandardMaterial({ color: 0x4a1450, roughness: 0.45, side: THREE.DoubleSide });
-    const lining = new THREE.MeshStandardMaterial({ color: 0xffe2a8, roughness: 0.6, side: THREE.DoubleSide });
-    const honey = new THREE.MeshStandardMaterial({ color: 0xffa838, roughness: 0.2, side: THREE.DoubleSide });
-    const pearl = new THREE.MeshStandardMaterial({ color: 0xdfe8f2, roughness: 0.25, metalness: 0.4, side: THREE.DoubleSide });
+    // 夢がほどけた、板のかけらと細い筋。
+    const shardGeometry = new THREE.BoxGeometry(0.9, 0.5, 0.18);
+    const fiberGeometry = new THREE.BoxGeometry(0.1, 1.2, 0.1);
+    const dusk = new THREE.MeshStandardMaterial({ color: 0x3a1560, roughness: 0.5, emissive: 0x3a1560, emissiveIntensity: 0.5 });
+    const edge = new THREE.MeshBasicMaterial({ color: 0xff6ab4 });
+    const amber = new THREE.MeshBasicMaterial({ color: 0xffb850 });
+    const pearl = new THREE.MeshStandardMaterial({ color: 0xdfe8f2, roughness: 0.25, metalness: 0.4 });
     const chunkLooks = [
-      { style: 'pod', geometry: shardGeometry, material: shell },
-      { style: 'husk', geometry: shardGeometry, material: shell },
-      { style: 'fluff', geometry: fiberGeometry, material: lining },
-      { style: 'sprout', geometry: shardGeometry, material: shell },
-      { style: 'nectar', geometry: shardGeometry, material: honey },
+      { style: 'stairs', geometry: shardGeometry, material: dusk },
+      { style: 'window', geometry: shardGeometry, material: dusk },
+      { style: 'umbrella', geometry: shardGeometry, material: dusk },
+      { style: 'shard', geometry: fiberGeometry, material: edge },
+      { style: 'lamp', geometry: shardGeometry, material: dusk },
       { style: 'ship', geometry: shardGeometry, material: pearl },
-      { style: 'pod', geometry: fiberGeometry, material: lining },
-      { style: 'husk', geometry: fiberGeometry, material: lining },
-      { style: 'sprout', geometry: fiberGeometry, material: lining },
-      { style: 'nectar', geometry: shardGeometry, material: shell },
+      { style: 'stairs', geometry: fiberGeometry, material: edge },
+      { style: 'window', geometry: fiberGeometry, material: edge },
+      { style: 'umbrella', geometry: fiberGeometry, material: edge },
+      { style: 'lamp', geometry: fiberGeometry, material: amber },
     ] as const;
     for (let index = 0; index < 120; index += 1) {
       const look = chunkLooks[index % chunkLooks.length];
@@ -203,8 +203,8 @@ export class Explosions {
       const speed = 12 + Math.random() * 34 * Math.min(2, size);
       this.sparks.spawn(position, direction.clone().multiplyScalar(speed).add(drift), colors.spark, HOT_LIFE * (0.5 + Math.random() * 0.5));
     }
-    const pollenCount = Math.round(16 + size * 12);
-    for (let index = 0; index < pollenCount; index += 1) {
+    const powderCount = Math.round(16 + size * 12);
+    for (let index = 0; index < powderCount; index += 1) {
       const direction = this.scratch.randomDirection();
       this.glow.spawn({
         position: position.clone().addScaledVector(direction, Math.random() * size * 0.6),
@@ -212,8 +212,8 @@ export class Explosions {
         life: HOT_LIFE * (0.6 + Math.random() * 0.8),
         size: 0.08 + Math.random() * 0.1,
         sizeEnd: 0.02,
-        color: POLLEN,
-        colorEnd: POLLEN_END,
+        color: POWDER,
+        colorEnd: POWDER_END,
         drag: 3,
       });
     }

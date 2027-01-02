@@ -1,19 +1,19 @@
 import * as THREE from 'three';
-import { boundingRadius, cloneWithMaterials, type GameAssets } from './assets';
 import { HAZARD_STATS, type HazardKind } from './config';
 import { maxPips, remainingPips } from './integrity';
+import { dream, type DreamTemplates } from './space/dreams';
+import type { Air } from './space/matter';
 
-interface FlashMaterial {
-  material: THREE.MeshStandardMaterial;
-  baseColor: THREE.Color;
-  baseEmissive: THREE.Color;
-  baseIntensity: number;
-}
+/** まっすぐな通路の座標から、画面の中の曲がった位置への差。 */
+export type Bend = (z: number, out: THREE.Vector3) => THREE.Vector3;
 
 export interface Hazard {
   id: number;
   kind: HazardKind;
   object: THREE.Object3D;
+  /** まっすぐな通路の中の位置。当たりと動きは、ここで計算する。 */
+  lane: THREE.Vector3;
+  /** 画面の中の位置。弾と狙いは、ここへ向かう。 */
   position: THREE.Vector3;
   velocity: THREE.Vector3;
   spin: THREE.Vector3;
@@ -22,18 +22,27 @@ export interface Hazard {
   radius: number;
   flash: number;
   age: number;
-  materials: FlashMaterial[];
+  /** 揺れて飛ぶ傘の、揺れの中心と始まり。 */
+  sway: { x: number; phase: number };
+  /** 窓が破片をこぼすまでの秒。 */
+  spill: number;
+  /** 重力波に引き止められている残りの秒。 */
+  held: number;
+  light: { hurt: { value: number }; edge: THREE.LineBasicMaterial; base: THREE.Color };
   pips: THREE.Sprite[];
 }
 
-const FLASH_COLOR = new THREE.Color(1.0, 0.8, 0.62);
-const PIP_LIVE = new THREE.Color(1.0, 0.94, 0.72);
-const PIP_CRITICAL = new THREE.Color(1.0, 0.24, 0.3);
+const PIP_LIVE = new THREE.Color(1.0, 0.92, 0.97);
+const PIP_CRITICAL = new THREE.Color(1.0, 0.34, 0.3);
 const PIP_GONE = new THREE.Color(0.1, 0.12, 0.18);
-/** 傷むほど、乾いて色が抜ける。 */
-const DAMAGE_COLOR = new THREE.Color(0xc08a72);
+const FLASH = new THREE.Color(3, 2.4, 3);
+/** 窓が止まって、破片をこぼす所。 */
+export const WINDOW_STOP = -36;
+const WINDOW_STAY = 5.2;
+const SWAY = { reach: 3.4, rate: 1.7 };
+const HELD_SPEED = 0.35;
 
-/** 明るい花びらの前でも暗い水の前でも数えられるよう、濃い縁を付けた点。 */
+/** 明るい氷の前でも暗い宇宙の前でも数えられるよう、濃い縁を付けた点。 */
 const PIP_TEXTURE = (() => {
   let texture: THREE.Texture | null = null;
   return () => {
@@ -42,81 +51,62 @@ const PIP_TEXTURE = (() => {
     canvas.width = canvas.height = 64;
     const context = canvas.getContext('2d');
     if (!context) throw new Error('2D canvas is unavailable');
-    context.fillStyle = '#04101f';
-    context.beginPath();
-    context.arc(32, 32, 30, 0, Math.PI * 2);
-    context.fill();
-    context.fillStyle = '#fff';
-    context.beginPath();
-    context.arc(32, 32, 19, 0, Math.PI * 2);
-    context.fill();
+    for (const [fill, radius] of [['#04101f', 30], ['#fff', 19]] as const) {
+      context.fillStyle = fill;
+      context.beginPath();
+      context.arc(32, 32, radius, 0, Math.PI * 2);
+      context.fill();
+    }
     texture = new THREE.CanvasTexture(canvas);
     texture.colorSpace = THREE.SRGBColorSpace;
     return texture;
   };
 })();
 
-/** 庭に残された飛来物（綿毛の種、莢、片莢、巻いた芽、蜜の玉）の生成・移動・被弾発光・破棄を扱う。 */
+/** 惑星からこぼれた夢のかけら（破片、窓、傘、階段、街灯）の生成・移動・被弾発光・破棄を扱う。 */
 export class HazardField {
   readonly hazards: Hazard[] = [];
   private nextId = 1;
-  private readonly templateRadius = new Map<THREE.Object3D, number>();
+  private readonly turn = new THREE.Vector3();
+  private readonly pipMaterials = {
+    live: this.pipMaterial(PIP_LIVE, 1), critical: this.pipMaterial(PIP_CRITICAL, 1), gone: this.pipMaterial(PIP_GONE, 0.3),
+  };
 
-  constructor(private readonly assets: GameAssets, private readonly scene: THREE.Scene) {
-    for (const template of Object.values(assets.hazards)) {
-      this.templateRadius.set(template, boundingRadius(template));
-    }
+  constructor(private readonly templates: DreamTemplates, private readonly air: Air, private readonly scene: THREE.Scene, private readonly bendAt: Bend) {}
+
+  private pipMaterial(color: THREE.Color, opacity: number): THREE.SpriteMaterial {
+    return new THREE.SpriteMaterial({ map: PIP_TEXTURE(), color, opacity, depthWrite: false, transparent: true });
   }
 
-  spawn(kind: HazardKind, position: THREE.Vector3, velocity: THREE.Vector3): Hazard {
+  /** 先に一度描いておく物。最初の撃破で画面が止まらないようにする。 */
+  samples(): THREE.Object3D[] {
+    return [...Object.values(this.templates).map((template) => dream(this.air, template).object), new THREE.Sprite(this.pipMaterials.live)];
+  }
+
+  spawn(kind: HazardKind, lane: THREE.Vector3, velocity: THREE.Vector3): Hazard {
     const stats = HAZARD_STATS[kind];
-    const template = this.assets.hazards[kind];
-    const body = cloneWithMaterials(template);
-    // 見た目の最も外側を当たり半径に合わせ、触れて見えたら当たるようにする。
-    body.scale.setScalar(stats.radius / (this.templateRadius.get(template) ?? 1));
-    if (kind === 'husk') {
-      // 巻いた帯が横から見え、閉じた莢と見分けられる向きにする。
-      body.rotation.set((Math.random() - 0.5) * 0.9, Math.PI * 0.5 + (Math.random() - 0.5) * 1.1, Math.random() * Math.PI * 2, 'ZXY');
-    } else if (kind === 'sprout') {
-      // 巻きの形が読めるよう、渦の面を手前へ向ける。
-      body.rotation.set((Math.random() - 0.5) * 1.2, (Math.random() - 0.5) * 1.2, Math.random() * Math.PI * 2);
-    } else body.rotation.set(Math.random() * Math.PI * 2, Math.random() * Math.PI * 2, Math.random() * Math.PI * 2);
+    const { object: body, hurt, edge } = dream(this.air, this.templates[kind]);
+    body.scale.setScalar(stats.radius);
+    const any = (reach: number) => (Math.random() - 0.5) * 2 * reach;
+    // 形が読める向きを保ち、少しだけ傾ける。
+    if (kind === 'window') body.rotation.set(any(0.3), any(0.5), any(0.5));
+    else if (kind === 'umbrella') body.rotation.set(-0.9 + any(0.3), any(0.4), any(0.3));
+    else if (kind === 'lamp') body.rotation.set(any(0.25), any(1), any(0.45));
+    else body.rotation.set(any(1.2), any(1.2), any(Math.PI));
     const object = new THREE.Group();
     object.add(body);
-    object.position.copy(position);
-
-    const materials: FlashMaterial[] = [];
-    body.traverse((child) => {
-      if (!(child instanceof THREE.Mesh)) return;
-      const material = child.material as THREE.MeshStandardMaterial;
-      materials.push({
-        material,
-        baseColor: material.color.clone(),
-        baseEmissive: material.emissive.clone(),
-        baseIntensity: material.emissiveIntensity,
-      });
-    });
     const pips = this.createPips(stats.hp, stats.radius);
-    for (const pip of pips) object.add(pip);
-
-    const spinScale = kind === 'sprout' ? 0.9 : kind === 'fluff' ? 1.6 : 0.7;
+    object.add(...pips);
+    const spin = new THREE.Vector3(any(0.6), any(0.6), any(0.6));
+    if (kind === 'stairs') spin.set(0.12, 0.1, 0.9 * Math.sign(any(1) || 1));
+    if (kind === 'umbrella') spin.set(0, 2.6, 0);
+    if (kind === 'window') spin.set(0, 0, any(0.25));
+    if (kind === 'lamp') spin.set(0, 0.5, any(0.2));
     const hazard: Hazard = {
-      id: this.nextId++,
-      kind,
-      object,
-      position: object.position,
-      velocity: velocity.clone(),
-      spin: new THREE.Vector3(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5).multiplyScalar(2 * spinScale),
-      hp: stats.hp,
-      maxHp: stats.hp,
-      radius: stats.radius,
-      flash: 0,
-      age: 0,
-      materials,
-      pips,
+      id: this.nextId++, kind, object, lane: lane.clone(), position: object.position, velocity: velocity.clone(), spin, hp: stats.hp, maxHp: stats.hp, radius: stats.radius,
+      flash: 0, age: 0, sway: { x: lane.x, phase: Math.random() * Math.PI * 2 }, spill: 0.9, held: 0, light: { hurt, edge, base: edge.color.clone() }, pips,
     };
-    if (kind === 'sprout') hazard.spin.set(0, 0, Math.sign(hazard.spin.z || 1) * (0.6 + Math.random() * 0.6));
-    if (kind === 'husk') hazard.spin.set(0, 0, Math.sign(hazard.spin.z || 1) * (0.5 + Math.random() * 0.6));
+    object.position.copy(lane).add(this.bendAt(lane.z, this.turn));
     this.scene.add(object);
     this.hazards.push(hazard);
     this.refreshPips(hazard);
@@ -125,39 +115,22 @@ export class HazardField {
 
   private createPips(maxHp: number, radius: number): THREE.Sprite[] {
     const count = maxPips(maxHp);
-    const pips: THREE.Sprite[] = [];
     const spacing = Math.min(0.38, (radius * 1.7) / Math.max(1, count - 1));
-    const y = radius + 0.55;
-    const map = PIP_TEXTURE();
-    for (let index = 0; index < count; index += 1) {
-      const pip = new THREE.Sprite(
-        new THREE.SpriteMaterial({
-          map,
-          color: PIP_LIVE,
-          depthWrite: false,
-          transparent: true,
-          
-        }),
-      );
-      pip.position.set((index - (count - 1) * 0.5) * spacing, y, 0);
+    return Array.from({ length: count }, (_, index) => {
+      const pip = new THREE.Sprite(this.pipMaterials.live);
+      pip.position.set((index - (count - 1) * 0.5) * spacing, radius + 0.55, 0);
       pip.scale.setScalar(0.3);
-      pips.push(pip);
-    }
-    return pips;
+      return pip;
+    });
   }
 
   private refreshPips(hazard: Hazard): void {
     const live = remainingPips(hazard.hp);
-    const critical = live <= 2 && hazard.maxHp > 2;
-    for (let index = 0; index < hazard.pips.length; index += 1) {
-      const pip = hazard.pips[index];
-      const filled = index < live;
-      pip.material.color.copy(filled ? (critical ? PIP_CRITICAL : PIP_LIVE) : PIP_GONE);
-      pip.material.opacity = filled ? 1 : 0.3;
-    }
+    const { live: full, critical, gone } = this.pipMaterials;
+    hazard.pips.forEach((pip, index) => (pip.material = index >= live ? gone : live <= 2 && hazard.maxHp > 2 ? critical : full));
   }
 
-  /** 撃破されたらtrue。 */
+  /** ほどけたらtrue。 */
   damage(hazard: Hazard, amount: number): boolean {
     if (hazard.hp <= 0) return false;
     hazard.hp -= amount;
@@ -166,29 +139,57 @@ export class HazardField {
     return hazard.hp <= 0;
   }
 
-  update(delta: number): void {
-    for (const hazard of this.hazards) {
-      hazard.age += delta;
-      hazard.position.addScaledVector(hazard.velocity, delta);
+  /** 壁や柱の中を通らないよう、置く側が直す。 */
+  keep: (lane: THREE.Vector3, radius: number) => void = () => undefined;
+
+  /** onSpillは、窓が破片をこぼすとき。 */
+  update(delta: number, onSpill: (from: Hazard) => void = () => undefined): void {
+    for (const hazard of [...this.hazards]) {
+      hazard.held = Math.max(0, hazard.held - delta);
+      const step = delta * (hazard.held > 0 ? HELD_SPEED : 1);
+      hazard.age += step;
+      this.steer(hazard, step, onSpill);
+      hazard.lane.addScaledVector(hazard.velocity, step);
+      this.keep(hazard.lane, hazard.radius);
+      hazard.position.copy(hazard.lane).add(this.bendAt(hazard.lane.z, this.turn));
       const body = hazard.object.children[0];
-      body.rotation.x += hazard.spin.x * delta;
-      body.rotation.y += hazard.spin.y * delta;
-      body.rotation.z += hazard.spin.z * delta;
-      // 遠方で急に現れないよう、出現直後は拡大しながらフェードインさせる。
+      body.rotation.x += hazard.spin.x * step;
+      if (hazard.kind === 'umbrella') body.rotateY(hazard.spin.y * step);
+      else body.rotation.y += hazard.spin.y * step;
+      body.rotation.z += hazard.spin.z * step;
+      // 遠くで急に現れないよう、出た直後は拡大しながら見せる。
       hazard.object.scale.setScalar(Math.min(1, 0.3 + hazard.age * 1.4));
       hazard.flash = Math.max(0, hazard.flash - delta * 10);
       const broken = 1 - Math.max(0, hazard.hp) / hazard.maxHp;
-      for (const entry of hazard.materials) {
-        entry.material.color.copy(entry.baseColor).lerp(DAMAGE_COLOR, broken * 0.5);
-        entry.material.emissive.copy(entry.baseEmissive).multiplyScalar(entry.baseIntensity).lerp(FLASH_COLOR, Math.max(hazard.flash * 0.35, broken * 0.22));
-        entry.material.emissiveIntensity = hazard.flash > 0 ? 1 + hazard.flash * 0.6 : entry.baseIntensity + broken * 0.45;
-        if (hazard.flash === 0 && broken === 0) {
-          entry.material.emissive.copy(entry.baseEmissive);
-          entry.material.emissiveIntensity = entry.baseIntensity;
-        }
-      }
-      const near = THREE.MathUtils.clamp((hazard.position.z + 110) / 90, 0.15, 1);
+      const { hurt, edge, base } = hazard.light;
+      hurt.value = Math.max(hazard.flash * 0.55, broken * 0.16);
+      edge.color.copy(base).lerp(FLASH, hazard.flash * 0.8);
+      const near = THREE.MathUtils.clamp((hazard.lane.z + 110) / 90, 0.15, 1);
       for (const pip of hazard.pips) pip.scale.setScalar(0.36 - near * 0.06);
+    }
+  }
+
+  private steer(hazard: Hazard, step: number, onSpill: (from: Hazard) => void): void {
+    if (hazard.kind === 'umbrella') {
+      hazard.velocity.x = Math.cos(hazard.age * SWAY.rate + hazard.sway.phase) * SWAY.reach * SWAY.rate;
+      return;
+    }
+    if (hazard.kind !== 'window' || hazard.sway.phase === Infinity || hazard.lane.z < WINDOW_STOP) return;
+    // 窓は手前で止まり、破片をこぼしてから、通り過ぎる。
+    if (hazard.sway.phase >= 0) {
+      hazard.sway = { x: hazard.velocity.z, phase: -WINDOW_STAY };
+      hazard.velocity.set(0, 0, 0);
+    }
+    hazard.sway.phase += step;
+    hazard.velocity.set(Math.sin(hazard.age * 1.1) * 1.6, Math.cos(hazard.age * 0.9) * 0.8, 0);
+    hazard.spill -= step;
+    if (hazard.spill <= 0) {
+      hazard.spill = 1.7;
+      onSpill(hazard);
+    }
+    if (hazard.sway.phase >= 0) {
+      hazard.velocity.set(0, 0, hazard.sway.x);
+      hazard.sway.phase = Infinity;
     }
   }
 
@@ -196,14 +197,52 @@ export class HazardField {
     const index = this.hazards.indexOf(hazard);
     if (index >= 0) this.hazards.splice(index, 1);
     hazard.object.removeFromParent();
-    hazard.object.traverse((child) => {
-      if (child instanceof THREE.Mesh || child instanceof THREE.Sprite) {
-        (Array.isArray(child.material) ? child.material : [child.material]).forEach((material) => material.dispose());
-      }
+    hazard.object.children[0].traverse((child) => {
+      if (child instanceof THREE.Mesh || child instanceof THREE.LineSegments) (child.material as THREE.Material).dispose();
     });
   }
 
   clear(): void {
     while (this.hazards.length) this.remove(this.hazards[this.hazards.length - 1]);
+  }
+}
+
+/** 環の上を漂う、当たる氷。撃っても壊れず、弾もさえぎる。白く光る縁が印。 */
+export interface Boulder {
+  lane: THREE.Vector3;
+  velocity: THREE.Vector3;
+  radius: number;
+  object: THREE.Object3D;
+  spin: THREE.Vector3;
+}
+
+export class BoulderField {
+  readonly boulders: Boulder[] = [];
+
+  constructor(private readonly template: THREE.Object3D, private readonly scene: THREE.Scene) {}
+
+  spawn(lane: THREE.Vector3, velocity: THREE.Vector3, radius: number): void {
+    const object = this.template.clone(true);
+    object.rotation.set(Math.random() * 6, Math.random() * 6, 0);
+    object.scale.setScalar(radius);
+    object.position.copy(lane);
+    this.scene.add(object);
+    this.boulders.push({ lane: object.position, velocity: velocity.clone(), radius, object, spin: new THREE.Vector3(Math.random() - 0.5, Math.random() - 0.5, 0) });
+  }
+
+  update(delta: number): void {
+    for (const boulder of [...this.boulders]) {
+      boulder.lane.addScaledVector(boulder.velocity, delta);
+      boulder.object.rotation.x += boulder.spin.x * delta;
+      boulder.object.rotation.y += boulder.spin.y * delta;
+      if (boulder.lane.z < 16) continue;
+      boulder.object.removeFromParent();
+      this.boulders.splice(this.boulders.indexOf(boulder), 1);
+    }
+  }
+
+  clear(): void {
+    for (const { object } of this.boulders) object.removeFromParent();
+    this.boulders.length = 0;
   }
 }

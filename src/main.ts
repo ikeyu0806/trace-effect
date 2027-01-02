@@ -47,7 +47,7 @@ const ui: UiElements = {
   cardTitle: required('#card-title'),
   cardLine: required('#card-line'),
   weakMark: required('#weak-mark'),
-  passage: required('#passage'),
+  aimMark: required('#aim-mark'),
   shareButton: required('#share-button'),
   soundButton: required('#sound-button'),
   status: required('#status'),
